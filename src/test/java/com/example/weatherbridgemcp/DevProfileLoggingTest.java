@@ -2,11 +2,14 @@ package com.example.weatherbridgemcp;
 
 import com.example.weatherbridgemcp.exception.WeatherServiceException;
 import com.example.weatherbridgemcp.service.WeatherService;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -33,12 +36,18 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
  *
  * <p>Two guards are checked: the RestTemplate loggers are held at INFO in the profile,
  * and the log pattern masks any {@code appid} value.
+ *
+ * <p>Spring Boot sets Logback up once per JVM. If another test context starts first, the
+ * {@code dev} block of {@code logback-spring.xml} is not read again and the root logger
+ * stays at INFO. The root level is set here so the levels match a real {@code dev} run
+ * whatever order the test classes run in, and they are put back afterwards.
  */
 @SpringBootTest
 @ActiveProfiles("dev")
 @TestPropertySource(properties = {
         "openweathermap.api-key=" + DevProfileLoggingTest.API_KEY,
-        "openweathermap.base-url=" + DevProfileLoggingTest.BASE_URL
+        "openweathermap.base-url=" + DevProfileLoggingTest.BASE_URL,
+        "logging.level.root=DEBUG"
 })
 @ExtendWith(OutputCaptureExtension.class)
 class DevProfileLoggingTest {
@@ -53,6 +62,15 @@ class DevProfileLoggingTest {
 
     @Autowired
     private WeatherService weatherService;
+
+    /** Log levels outlive the test context, so reset the ones this class raised. */
+    @AfterAll
+    static void restoreLogLevels() {
+        LoggingSystem logging = LoggingSystem.get(DevProfileLoggingTest.class.getClassLoader());
+        logging.setLogLevel(LoggingSystem.ROOT_LOGGER_NAME, LogLevel.INFO);
+        logging.setLogLevel("com.example.weatherbridgemcp", null);
+        logging.setLogLevel("org.springframework.ai", null);
+    }
 
     @Test
     void devProfileNeverLogsTheApiKey(CapturedOutput output) {
