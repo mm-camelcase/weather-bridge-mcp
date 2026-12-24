@@ -11,6 +11,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
+import java.util.Map;
+
 /**
  * Provides MCP tools for retrieving weather data from the OpenWeatherMap API.
  *
@@ -21,6 +24,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Slf4j
 @Service
 public class WeatherService {
+
+    /** Longest city query accepted. Real place names are far shorter than this. */
+    static final int MAX_CITY_LENGTH = 100;
+
+    static final int MIN_FORECAST_DAYS = 1;
+    static final int MAX_FORECAST_DAYS = 5;
 
     private final RestTemplate restTemplate;
     private final String apiKey;
@@ -48,23 +57,21 @@ public class WeatherService {
             Example cities: "London", "New York", "Tokyo", "Sydney".
             """)
     public String getCurrentWeather(String city) {
-        log.info("Fetching current weather for: {}", city);
+        String cityName = validateCity(city);
+        log.info("Fetching current weather for: {}", cityName);
         try {
-            String url = UriComponentsBuilder
-                    .fromHttpUrl(baseUrl + "/weather")
-                    .queryParam("q", city)
-                    .queryParam("appid", apiKey)
-                    .queryParam("units", "metric")
-                    .build()
-                    .toUriString();
+            URI uri = upstreamUri("/weather")
+                    .encode()
+                    .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
+                    .toUri();
 
-            WeatherData data = restTemplate.getForObject(url, WeatherData.class);
+            WeatherData data = restTemplate.getForObject(uri, WeatherData.class);
             if (data == null) {
-                throw new WeatherServiceException("No data returned for city: " + city);
+                throw new WeatherServiceException("No data returned for city: " + cityName);
             }
             return formatCurrentWeather(data);
         } catch (HttpClientErrorException.NotFound e) {
-            throw WeatherServiceException.clientError("City not found: \"" + city + "\". Check the spelling or try a larger nearby city.");
+            throw WeatherServiceException.clientError("City not found: \"" + cityName + "\". Check the spelling or try a larger nearby city.");
         } catch (HttpClientErrorException.Unauthorized e) {
             throw new WeatherServiceException("Invalid API key. Please update openweathermap.api-key in application.properties.");
         } catch (HttpClientErrorException e) {
@@ -86,32 +93,75 @@ public class WeatherService {
             Example cities: "Paris", "Berlin", "São Paulo".
             """)
     public String getForecast(String city, int days) {
-        log.info("Fetching {}-day forecast for: {}", days, city);
-        if (days < 1 || days > 5) {
-            throw WeatherServiceException.clientError("Forecast days must be between 1 and 5, received: " + days);
-        }
+        String cityName = validateCity(city);
+        validateDays(days);
+        log.info("Fetching {}-day forecast for: {}", days, cityName);
         try {
-            String url = UriComponentsBuilder
-                    .fromHttpUrl(baseUrl + "/forecast")
-                    .queryParam("q", city)
-                    .queryParam("appid", apiKey)
-                    .queryParam("units", "metric")
+            URI uri = upstreamUri("/forecast")
                     .queryParam("cnt", days * 8) // OpenWeatherMap provides 3-hour slots; 8 per day
-                    .build()
-                    .toUriString();
+                    .encode()
+                    .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
+                    .toUri();
 
-            ForecastData data = restTemplate.getForObject(url, ForecastData.class);
+            ForecastData data = restTemplate.getForObject(uri, ForecastData.class);
             if (data == null) {
-                throw new WeatherServiceException("No forecast data returned for city: " + city);
+                throw new WeatherServiceException("No forecast data returned for city: " + cityName);
             }
             return formatForecast(data, days);
         } catch (HttpClientErrorException.NotFound e) {
-            throw WeatherServiceException.clientError("City not found: \"" + city + "\". Check the spelling or try a larger nearby city.");
+            throw WeatherServiceException.clientError("City not found: \"" + cityName + "\". Check the spelling or try a larger nearby city.");
         } catch (HttpClientErrorException.Unauthorized e) {
             throw new WeatherServiceException("Invalid API key. Please update openweathermap.api-key in application.properties.");
         } catch (HttpClientErrorException e) {
             throw new WeatherServiceException("Weather API error (" + e.getStatusCode() + "): " + e.getMessage());
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Input validation
+    // -------------------------------------------------------------------------
+
+    /**
+     * Checks the city argument and returns it trimmed.
+     * The value is never echoed back when it fails, because it may hold control characters.
+     */
+    static String validateCity(String city) {
+        if (city == null || city.isBlank()) {
+            throw WeatherServiceException.clientError("City must not be blank.");
+        }
+        String trimmed = city.strip();
+        if (trimmed.length() > MAX_CITY_LENGTH) {
+            throw WeatherServiceException.clientError(
+                    "City must be at most " + MAX_CITY_LENGTH + " characters, received " + trimmed.length() + ".");
+        }
+        if (trimmed.chars().anyMatch(Character::isISOControl)) {
+            throw WeatherServiceException.clientError("City must not contain control characters.");
+        }
+        return trimmed;
+    }
+
+    static void validateDays(int days) {
+        if (days < MIN_FORECAST_DAYS || days > MAX_FORECAST_DAYS) {
+            throw WeatherServiceException.clientError("Forecast days must be between "
+                    + MIN_FORECAST_DAYS + " and " + MAX_FORECAST_DAYS + ", received: " + days);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Upstream request
+    // -------------------------------------------------------------------------
+
+    /**
+     * Starts the upstream URI. The city and the API key are URI template variables,
+     * so {@code encode()} percent-encodes them and a city such as {@code "a&b=c"}
+     * cannot add or change query parameters.
+     */
+    private UriComponentsBuilder upstreamUri(String path) {
+        return UriComponentsBuilder
+                .fromUriString(baseUrl + path)
+                .queryParam("q", "{city}")
+                .queryParam("appid", "{appid}")
+                .queryParam("units", "metric");
     }
 
     // -------------------------------------------------------------------------

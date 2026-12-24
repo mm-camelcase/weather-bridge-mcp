@@ -12,6 +12,7 @@ import org.springframework.web.client.RestTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestToUriTemplate;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -70,6 +71,118 @@ class WeatherServiceTest {
                 .hasMessageContaining("Invalid API key");
     }
 
+    // ── Upstream URL encoding ──────────────────────────────────────────────────
+
+    @Test
+    void getCurrentWeather_encodesSpaceAndAmpersandInCity() {
+        mockServer.expect(requestTo(
+                        BASE_URL + "/weather?q=Newcastle%20%26%20Gateshead&appid=" + API_KEY + "&units=metric"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(londonWeatherJson(), MediaType.APPLICATION_JSON));
+
+        weatherService.getCurrentWeather("Newcastle & Gateshead");
+
+        mockServer.verify();
+    }
+
+    @Test
+    void getCurrentWeather_cityCannotAddUpstreamQueryParameters() {
+        mockServer.expect(requestTo(
+                        BASE_URL + "/weather?q=London%26units%3Dimperial%26appid%3Dother&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withSuccess(londonWeatherJson(), MediaType.APPLICATION_JSON));
+
+        weatherService.getCurrentWeather("London&units=imperial&appid=other");
+
+        mockServer.verify();
+    }
+
+    @Test
+    void getCurrentWeather_bracesInCityAreNotTreatedAsUriVariables() {
+        mockServer.expect(requestTo(
+                        BASE_URL + "/weather?q=%7Bappid%7D&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather("{appid}"))
+                .isInstanceOf(WeatherServiceException.class)
+                .hasMessageContaining("City not found");
+
+        mockServer.verify();
+    }
+
+    @Test
+    void getForecast_encodesSpaceAndAmpersandInCity() {
+        mockServer.expect(requestTo(
+                        BASE_URL + "/forecast?q=Newcastle%20%26%20Gateshead&appid=" + API_KEY + "&units=metric&cnt=8"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(parisForecastJson(), MediaType.APPLICATION_JSON));
+
+        weatherService.getForecast("Newcastle & Gateshead", 1);
+
+        mockServer.verify();
+    }
+
+    // ── Input validation ───────────────────────────────────────────────────────
+
+    @Test
+    void city_isTrimmedBeforeTheUpstreamCall() {
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withSuccess(londonWeatherJson(), MediaType.APPLICATION_JSON));
+
+        weatherService.getCurrentWeather("  London  ");
+
+        mockServer.verify();
+    }
+
+    @Test
+    void blankCity_isRejectedAsClientErrorWithoutAnUpstreamCall() {
+        for (String city : new String[] {null, "", "   ", "\t"}) {
+            assertThatThrownBy(() -> weatherService.getCurrentWeather(city))
+                    .isInstanceOfSatisfying(WeatherServiceException.class,
+                            e -> assertThat(e.isClientError()).isTrue())
+                    .hasMessageContaining("must not be blank");
+            assertThatThrownBy(() -> weatherService.getForecast(city, 3))
+                    .isInstanceOfSatisfying(WeatherServiceException.class,
+                            e -> assertThat(e.isClientError()).isTrue())
+                    .hasMessageContaining("must not be blank");
+        }
+        mockServer.verify(); // no request was made
+    }
+
+    @Test
+    void tooLongCity_isRejectedAsClientError() {
+        String city = "a".repeat(WeatherService.MAX_CITY_LENGTH + 1);
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather(city))
+                .isInstanceOfSatisfying(WeatherServiceException.class,
+                        e -> assertThat(e.isClientError()).isTrue())
+                .hasMessageContaining("at most 100 characters");
+        mockServer.verify();
+    }
+
+    @Test
+    void cityAtMaxLength_isAccepted() {
+        String city = "a".repeat(WeatherService.MAX_CITY_LENGTH);
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=" + city + "&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withSuccess(londonWeatherJson(), MediaType.APPLICATION_JSON));
+
+        weatherService.getCurrentWeather(city);
+
+        mockServer.verify();
+    }
+
+    @Test
+    void cityWithControlCharacters_isRejectedAndNotEchoed() {
+        for (String city : new String[] {"Lon\ndon", "London\r\nX-Injected: 1", "Paris\u0000", "Ber\u007Flin"}) {
+            assertThatThrownBy(() -> weatherService.getForecast(city, 2))
+                    .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                        assertThat(e.isClientError()).isTrue();
+                        assertThat(e.getMessage()).doesNotContain("Injected");
+                    })
+                    .hasMessageContaining("control characters");
+        }
+        mockServer.verify();
+    }
+
     // ── getForecast ────────────────────────────────────────────────────────────
 
     @Test
@@ -87,13 +200,13 @@ class WeatherServiceTest {
 
     @Test
     void getForecast_invalidDays_throwsWeatherServiceException() {
-        assertThatThrownBy(() -> weatherService.getForecast("London", 0))
-                .isInstanceOf(WeatherServiceException.class)
-                .hasMessageContaining("between 1 and 5");
-
-        assertThatThrownBy(() -> weatherService.getForecast("London", 6))
-                .isInstanceOf(WeatherServiceException.class)
-                .hasMessageContaining("between 1 and 5");
+        for (int days : new int[] {0, 6, -1, Integer.MAX_VALUE}) {
+            assertThatThrownBy(() -> weatherService.getForecast("London", days))
+                    .isInstanceOfSatisfying(WeatherServiceException.class,
+                            e -> assertThat(e.isClientError()).isTrue())
+                    .hasMessageContaining("between 1 and 5");
+        }
+        mockServer.verify(); // no request was made
     }
 
     // ── Test fixtures ──────────────────────────────────────────────────────────
