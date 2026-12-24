@@ -276,7 +276,7 @@ class WeatherServiceTest {
 
         String result = weatherService.getForecast("Berlin", 2);
 
-        assertThat(result).contains("2-day forecast for Berlin, DE");
+        assertThat(result).contains("2-day forecast for Berlin, DE (dates in the city's local time, UTC+00:00):");
         assertThat(result).contains("2023-06-10:  min 8.0°C / max 21.0°C, Clear sky\n");
         assertThat(result).contains("2023-06-11:  min 9.5°C / max 22.5°C, Light rain\n");
         assertThat(result).doesNotContain("partial day");

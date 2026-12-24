@@ -262,8 +262,10 @@ public class WeatherService {
             throw new WeatherServiceException("No usable forecast slots returned for city: " + cityName);
         }
 
+        // ZoneOffset prints a zero offset as "Z", which would read as "UTCZ" here.
+        String offsetText = offset.getTotalSeconds() == 0 ? "+00:00" : offset.getId();
         String dateBasis = (city != null && city.getTimezone() != null)
-                ? "dates in the city's local time, UTC" + offset.getId()
+                ? "dates in the city's local time, UTC" + offsetText
                 : "dates in UTC";
 
         StringBuilder sb = new StringBuilder();
