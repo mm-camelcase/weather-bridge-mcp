@@ -2,9 +2,17 @@ services:
   weather-bridge-mcp:
     build: .
     ports:
-      - "8080:8080"
+      # Published on localhost only, so other machines on the network cannot reach the server.
+      # To expose it on purpose: set MCP_AUTH_TOKEN first, then change this line to
+      # "8080:8080" (all interfaces) or "<host-ip>:8080:8080" (one interface),
+      # and put TLS in front of it. See the Security section of the README.
+      - "127.0.0.1:8080:8080"
     environment:
       - OPENWEATHERMAP_API_KEY=${OPENWEATHERMAP_API_KEY}
+      # Optional shared bearer token. Empty means no authentication (the server warns at start-up).
+      - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
+      # Requests per minute per remote address. 0 turns the limit off.
+      - MCP_RATE_LIMIT_PER_MINUTE=${MCP_RATE_LIMIT_PER_MINUTE:-60}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/weather/health"]
       interval: 30s
