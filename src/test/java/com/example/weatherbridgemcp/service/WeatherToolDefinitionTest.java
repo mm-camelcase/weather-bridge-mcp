@@ -66,7 +66,8 @@ class WeatherToolDefinitionTest {
                          "main": {"temp": 15.0, "feels_like": 13.5, "temp_min": 12.0, "temp_max": 17.0,
                                   "humidity": 80, "pressure": 1012}}
                         """, MediaType.APPLICATION_JSON));
-        WeatherService service = new WeatherService(restTemplate, "unused", "https://example.invalid");
+        WeatherService service = new WeatherService(
+                restTemplate, "unused", "https://example.invalid", new ToolAuditLog("unused"));
 
         String result = toolCallbacks(service).get("getCurrentWeather").call("{\"city\": \"London\"}");
 
