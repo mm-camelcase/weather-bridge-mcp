@@ -9,11 +9,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.IOException;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestToUriTemplate;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -69,6 +72,56 @@ class WeatherServiceTest {
         assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
                 .isInstanceOf(WeatherServiceException.class)
                 .hasMessageContaining("Invalid API key");
+    }
+
+    // ── Upstream failures ──────────────────────────────────────────────────────
+
+    @Test
+    void upstreamServerError_isMappedToUpstreamError() {
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
+                .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                    assertThat(e.isClientError()).isFalse();
+                    assertThat(e.getMessage()).contains("503").doesNotContain(API_KEY);
+                });
+    }
+
+    @Test
+    void upstreamServerError_onForecast_isMappedToUpstreamError() {
+        mockServer.expect(requestTo(BASE_URL + "/forecast?q=Paris&appid=" + API_KEY + "&units=metric&cnt=16"))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+        assertThatThrownBy(() -> weatherService.getForecast("Paris", 2))
+                .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                    assertThat(e.isClientError()).isFalse();
+                    assertThat(e.getMessage()).contains("500").doesNotContain(API_KEY);
+                });
+    }
+
+    @Test
+    void upstreamIoError_isMappedToUpstreamError() {
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withException(new IOException("Connection reset")));
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
+                .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                    assertThat(e.isClientError()).isFalse();
+                    assertThat(e.getMessage()).contains("could not be reached").doesNotContain(API_KEY);
+                });
+    }
+
+    @Test
+    void unreadableUpstreamBody_isMappedToUpstreamError() {
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withSuccess("<html>not json</html>", MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
+                .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                    assertThat(e.isClientError()).isFalse();
+                    assertThat(e.getMessage()).contains("could not be read").doesNotContain(API_KEY);
+                });
     }
 
     // ── Upstream URL encoding ──────────────────────────────────────────────────

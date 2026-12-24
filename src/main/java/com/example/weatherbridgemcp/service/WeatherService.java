@@ -8,11 +8,15 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Provides MCP tools for retrieving weather data from the OpenWeatherMap API.
@@ -59,24 +63,17 @@ public class WeatherService {
     public String getCurrentWeather(String city) {
         String cityName = validateCity(city);
         log.info("Fetching current weather for: {}", cityName);
-        try {
-            URI uri = upstreamUri("/weather")
-                    .encode()
-                    .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
-                    .toUri();
 
-            WeatherData data = restTemplate.getForObject(uri, WeatherData.class);
-            if (data == null) {
-                throw new WeatherServiceException("No data returned for city: " + cityName);
-            }
-            return formatCurrentWeather(data);
-        } catch (HttpClientErrorException.NotFound e) {
-            throw WeatherServiceException.clientError("City not found: \"" + cityName + "\". Check the spelling or try a larger nearby city.");
-        } catch (HttpClientErrorException.Unauthorized e) {
-            throw new WeatherServiceException("Invalid API key. Please update openweathermap.api-key in application.properties.");
-        } catch (HttpClientErrorException e) {
-            throw new WeatherServiceException("Weather API error (" + e.getStatusCode() + "): " + e.getMessage());
+        URI uri = upstreamUri("/weather")
+                .encode()
+                .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
+                .toUri();
+
+        WeatherData data = callUpstream(cityName, () -> restTemplate.getForObject(uri, WeatherData.class));
+        if (data == null || data.getMain() == null) {
+            throw new WeatherServiceException("No data returned for city: " + cityName);
         }
+        return formatCurrentWeather(data);
     }
 
     /**
@@ -96,25 +93,18 @@ public class WeatherService {
         String cityName = validateCity(city);
         validateDays(days);
         log.info("Fetching {}-day forecast for: {}", days, cityName);
-        try {
-            URI uri = upstreamUri("/forecast")
-                    .queryParam("cnt", days * 8) // OpenWeatherMap provides 3-hour slots; 8 per day
-                    .encode()
-                    .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
-                    .toUri();
 
-            ForecastData data = restTemplate.getForObject(uri, ForecastData.class);
-            if (data == null) {
-                throw new WeatherServiceException("No forecast data returned for city: " + cityName);
-            }
-            return formatForecast(data, days);
-        } catch (HttpClientErrorException.NotFound e) {
-            throw WeatherServiceException.clientError("City not found: \"" + cityName + "\". Check the spelling or try a larger nearby city.");
-        } catch (HttpClientErrorException.Unauthorized e) {
-            throw new WeatherServiceException("Invalid API key. Please update openweathermap.api-key in application.properties.");
-        } catch (HttpClientErrorException e) {
-            throw new WeatherServiceException("Weather API error (" + e.getStatusCode() + "): " + e.getMessage());
+        URI uri = upstreamUri("/forecast")
+                .queryParam("cnt", days * 8) // OpenWeatherMap provides 3-hour slots; 8 per day
+                .encode()
+                .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
+                .toUri();
+
+        ForecastData data = callUpstream(cityName, () -> restTemplate.getForObject(uri, ForecastData.class));
+        if (data == null || data.getList() == null || data.getList().isEmpty()) {
+            throw new WeatherServiceException("No forecast data returned for city: " + cityName);
         }
+        return formatForecast(data, days);
     }
 
     // -------------------------------------------------------------------------
@@ -148,7 +138,7 @@ public class WeatherService {
     }
 
     // -------------------------------------------------------------------------
-    // Upstream request
+    // Upstream request helpers
     // -------------------------------------------------------------------------
 
     /**
@@ -162,6 +152,36 @@ public class WeatherService {
                 .queryParam("q", "{city}")
                 .queryParam("appid", "{appid}")
                 .queryParam("units", "metric");
+    }
+
+    /**
+     * Runs an upstream call and maps every failure to a {@link WeatherServiceException}.
+     * Messages and log lines never include the request URL, because the URL carries the API key.
+     */
+    private <T> T callUpstream(String cityName, Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (HttpClientErrorException.NotFound e) {
+            throw WeatherServiceException.clientError(
+                    "City not found: \"" + cityName + "\". Check the spelling or try a larger nearby city.");
+        } catch (HttpClientErrorException.Unauthorized e) {
+            throw new WeatherServiceException(
+                    "Invalid API key. Please update openweathermap.api-key in application.properties.");
+        } catch (HttpClientErrorException e) {
+            throw new WeatherServiceException("Weather API error (" + e.getStatusCode() + "): " + e.getMessage());
+        } catch (HttpServerErrorException e) {
+            log.warn("Upstream weather API returned {}", e.getStatusCode().value());
+            throw new WeatherServiceException("Weather API is unavailable (upstream returned "
+                    + e.getStatusCode().value() + "). Try again later.", e);
+        } catch (ResourceAccessException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            log.warn("Upstream weather API could not be reached: {}", cause.getClass().getSimpleName());
+            throw new WeatherServiceException(
+                    "Weather API could not be reached (network error or timeout). Try again later.", e);
+        } catch (RestClientException e) {
+            log.warn("Upstream weather API response could not be read: {}", e.getClass().getSimpleName());
+            throw new WeatherServiceException("Weather API returned a response that could not be read.", e);
+        }
     }
 
     // -------------------------------------------------------------------------
