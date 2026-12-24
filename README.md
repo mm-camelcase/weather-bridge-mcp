@@ -108,6 +108,8 @@ claude mcp add --transport sse weather-bridge http://localhost:8080/sse
 
 Then ask: *"What's the weather in New York?"*
 
+Out of the box the server has no authentication and Docker Compose publishes it on `127.0.0.1` only. To require a token, see [Security](#security).
+
 See [`claude-config/README.md`](claude-config/README.md) for where Claude Code stores this, how to check the connection, and what applies to Claude Desktop.
 
 ---
@@ -155,6 +157,8 @@ Manual tool testing (no MCP client needed):
 curl "http://localhost:8080/weather/current/London"
 curl "http://localhost:8080/weather/forecast/Paris?days=3"
 ```
+
+If `MCP_AUTH_TOKEN` is set, add `-H "Authorization: Bearer $MCP_AUTH_TOKEN"` to these two calls. The health check needs no token.
 
 ---
 
@@ -262,6 +266,12 @@ weather-bridge-mcp/
 │   │   └── ForecastData.java              # Forecast response model
 │   ├── controller/
 │   │   └── WeatherController.java         # REST endpoints for manual testing
+│   ├── security/
+│   │   ├── BearerTokenAuthFilter.java     # Optional bearer token (MCP_AUTH_TOKEN)
+│   │   ├── RateLimitFilter.java           # 429 above the per-client limit
+│   │   └── ClientRateLimiter.java         # In-memory token bucket
+│   ├── audit/
+│   │   └── ToolAuditLog.java              # One log line per tool call
 │   └── exception/
 │       ├── WeatherServiceException.java
 │       └── GlobalExceptionHandler.java
@@ -299,6 +309,67 @@ The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `OPENWEATHERMAP_API_KEY` | Yes | API key from [openweathermap.org](https://openweathermap.org/api) |
+| `MCP_AUTH_TOKEN` | No | Shared bearer token. When set, requests need `Authorization: Bearer <token>`. See [Security](#security). |
+| `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute allowed per remote address. Default `60`, `0` turns the limit off. |
+
+---
+
+## Security
+
+The server spends its owner's OpenWeatherMap API key for whoever calls it. The controls below limit who can do that and leave a record. They are small, and the limits are listed after them.
+
+```mermaid
+graph LR
+    C["MCP client"] --> RL["Rate limit\nper remote address"]
+    RL -->|"over the limit: 429"| X1(["rejected"])
+    RL --> AU["Bearer token\nif MCP_AUTH_TOKEN is set"]
+    AU -->|"missing or wrong: 401"| X2(["rejected"])
+    AU --> T["Tool call\nvalidate input, audit line"]
+    T -->|"encoded URL, timeouts"| OWM[("OpenWeatherMap")]
+```
+
+### Controls
+
+| Control | What it does | Default |
+|---------|--------------|---------|
+| Bearer token | When `MCP_AUTH_TOKEN` is set, every request except `GET /weather/health` must carry `Authorization: Bearer <token>`. That covers the MCP endpoints (`/sse`, `/mcp/message`) and the REST test endpoints. Without it the answer is 401. The comparison is constant-time. | Off. The server logs a warning at start-up when it runs without a token. |
+| Rate limit | A token bucket per remote address. Above the limit the answer is 429 with a `Retry-After` header. It runs before the token check, so requests with a wrong token count as well. The health check is not limited. | 60 requests a minute. Set `MCP_RATE_LIMIT_PER_MINUTE` to change it, `0` turns it off. |
+| Audit log | One INFO line per tool call with the tool name, the arguments that passed validation, the outcome and the duration. | On. |
+| Localhost binding | `docker-compose.yml` publishes the port on `127.0.0.1` only. | On, for Docker Compose only. |
+| Input validation | `city` and `days` are checked before any upstream call, and the city is percent-encoded in the upstream URL. | On. |
+| Upstream timeouts | Connect 2 seconds, read 5 seconds. | On. |
+| API key handling | The key is read from the environment. The request URL, which carries the key, is never put in an error message or a log line. Audit lines have the key removed, and the log pattern masks any `appid=` value. | On. |
+
+Run with a token:
+
+```bash
+export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+docker-compose up        # or: mvn spring-boot:run
+
+claude mcp add --transport sse weather-bridge http://localhost:8080/sse \
+  --header "Authorization: Bearer $MCP_AUTH_TOKEN"
+```
+
+An audit line looks like this:
+
+```
+tool_call tool=getForecast args={city="Berlin", days=3} outcome=ok duration_ms=142
+tool_call tool=getForecast args={city="Berlin"} outcome=client_error duration_ms=0 reason="Forecast days must be between 1 and 5, received: 9"
+```
+
+`outcome` is one of `ok`, `client_error`, `upstream_error` or `error`.
+
+### Limits
+
+- **One shared token.** There are no users, roles, scopes or expiry. Anyone who has the token has full access, and changing it needs a restart. It is not the OAuth-based authorisation that the MCP specification describes for HTTP transports.
+- **No TLS.** The server speaks plain HTTP. Off localhost, the token and the data travel in clear text unless a reverse proxy adds TLS in front.
+- **Off by default.** Without `MCP_AUTH_TOKEN` there is no authentication at all, only the start-up warning.
+- **Localhost binding is Docker Compose only.** Started with Maven or `java -jar`, the server listens on all network interfaces. Set `SERVER_ADDRESS=127.0.0.1` to change that.
+- **The rate limiter is in memory.** Its state is lost on restart and is not shared between instances. It counts per remote address, so callers behind the same proxy or NAT share one budget. Forwarding headers such as `X-Forwarded-For` are ignored, because a caller can set them to anything. It tracks at most 10,000 addresses at a time and refuses new ones beyond that. It limits requests to this server, not calls to OpenWeatherMap as such.
+- **The audit log is an ordinary log line.** It goes to standard output with the rest of the application log. It is not tamper-evident and is not shipped anywhere. It does not say who called: every caller shares one token, and the line carries no client address.
+- **No `Origin` header check.** The MCP specification asks HTTP servers to validate `Origin` to stop DNS rebinding from a web page. This server does not. With a token set, such a page would also need the token.
+- **Deprecated transport.** The server speaks HTTP+SSE only. The MCP specification deprecated that transport in revision 2025-03-26 and replaced it with Streamable HTTP. Moving to Streamable HTTP needs a newer Spring AI than the 1.0.3 used here. That is not done.
+- **Tested by this repository's own tests only.** `McpEndpointIntegrationTest` and `RateLimitIntegrationTest` cover the 401, 200 and 429 paths and a full MCP tool call. Nobody outside the project has reviewed or attacked it.
 
 ---
 
@@ -309,7 +380,7 @@ Most of this code was written by a coding agent. The Git history shows it, and t
 - **3 May 2025.** The owner created the repository with a README that described the plan, and a diagram. There was no code.
 - **9 April 2026.** Claude, a coding agent, wrote the implementation: the server, the tests, CI, the Docker files and the docs. The commits are authored as `Claude`. The owner opened [PR #3](https://github.com/mm-camelcase/weather-bridge-mcp/pull/3) and merged it. The first CI run on that pull request failed with a compile error, and the agent fixed it in a second commit before the merge.
 - **9 April 2026.** [PR #4](https://github.com/mm-camelcase/weather-bridge-mcp/pull/4) fixed six items from a code review done after that merge. The agent wrote the fixes and the owner merged them. The review itself is recorded only in the description of that pull request. Neither pull request has review comments on GitHub.
-- **December 2026.** A written review of the repository found that the forecast tool reported wrong minimum and maximum values, that the city was not encoded in the upstream URL, that there were no timeouts, and that the client set-up notes were out of date. [PR #7](https://github.com/mm-camelcase/weather-bridge-mcp/pull/7) fixes those. A coding agent wrote it from the review notes.
+- **December 2026.** A written review of the repository found that the forecast tool reported wrong minimum and maximum values, that the city was not encoded in the upstream URL, that there were no timeouts, and that the client set-up notes were out of date. [PR #7](https://github.com/mm-camelcase/weather-bridge-mcp/pull/7) fixes those. The same review found that the server had no authentication, no rate limit and no test at the MCP level. [PR #8](https://github.com/mm-camelcase/weather-bridge-mcp/pull/8) adds the controls described under [Security](#security). A coding agent wrote both from the review notes.
 
 Every merge to `main` was made by the owner.
 

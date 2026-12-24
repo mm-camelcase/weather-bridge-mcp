@@ -16,6 +16,13 @@ Add the server:
 claude mcp add --transport sse weather-bridge http://localhost:8080/sse
 ```
 
+If the server runs with `MCP_AUTH_TOKEN` set, pass the token as a header:
+
+```bash
+claude mcp add --transport sse weather-bridge http://localhost:8080/sse \
+  --header "Authorization: Bearer $MCP_AUTH_TOKEN"
+```
+
 Check it:
 
 ```bash
