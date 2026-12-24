@@ -5,6 +5,7 @@ import com.example.weatherbridgemcp.model.ForecastData;
 import com.example.weatherbridgemcp.model.WeatherData;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
@@ -76,7 +77,10 @@ public class WeatherService {
             humidity, wind speed, pressure, and visibility.
             Example cities: "London", "New York", "Tokyo", "Sydney".
             """)
-    public String getCurrentWeather(String city) {
+    public String getCurrentWeather(
+            @ToolParam(description = "City name, for example \"London\" or \"New York\". "
+                    + "A country code can follow a comma, for example \"Paris,FR\". At most 100 characters.")
+            String city) {
         String cityName = validateCity(city);
         log.info("Fetching current weather for: {}", cityName);
 
@@ -109,7 +113,12 @@ public class WeatherService {
             a partial day. The line says so when that happens.
             Example cities: "Paris", "Berlin", "São Paulo".
             """)
-    public String getForecast(String city, int days) {
+    public String getForecast(
+            @ToolParam(description = "City name, for example \"Paris\" or \"São Paulo\". "
+                    + "A country code can follow a comma, for example \"Berlin,DE\". At most 100 characters.")
+            String city,
+            @ToolParam(description = "Number of calendar days to return, from 1 to 5. Day 1 is today.")
+            int days) {
         String cityName = validateCity(city);
         validateDays(days);
         log.info("Fetching {}-day forecast for: {}", days, cityName);
