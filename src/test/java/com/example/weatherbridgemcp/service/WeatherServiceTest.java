@@ -96,6 +96,20 @@ class WeatherServiceTest {
     }
 
     @Test
+    void otherUpstreamClientError_isReportedWithoutTheApiKeyOrTheQueryString() {
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"cod\":429,\"message\":\"Too many requests\"}"));
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
+                .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                    assertThat(e.isClientError()).isFalse();
+                    assertThat(e.getMessage()).contains("429").doesNotContain(API_KEY).doesNotContain("appid");
+                });
+    }
+
+    @Test
     void upstreamServerError_onForecast_isMappedToUpstreamError() {
         mockServer.expect(requestTo(BASE_URL + "/forecast?q=Paris&appid=" + API_KEY + "&units=metric&cnt=16"))
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
