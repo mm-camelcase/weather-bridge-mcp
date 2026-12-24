@@ -1,5 +1,6 @@
 package com.example.weatherbridgemcp.service;
 
+import com.example.weatherbridgemcp.audit.ToolAuditLog;
 import com.example.weatherbridgemcp.exception.WeatherServiceException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +40,7 @@ class WeatherServiceTest {
     void setUp() {
         RestTemplate restTemplate = new RestTemplate();
         mockServer = MockRestServiceServer.createServer(restTemplate);
-        weatherService = new WeatherService(restTemplate, API_KEY, BASE_URL);
+        weatherService = new WeatherService(restTemplate, API_KEY, BASE_URL, new ToolAuditLog(API_KEY));
     }
 
     // ── getCurrentWeather ──────────────────────────────────────────────────────

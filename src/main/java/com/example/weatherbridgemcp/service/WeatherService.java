@@ -1,5 +1,6 @@
 package com.example.weatherbridgemcp.service;
 
+import com.example.weatherbridgemcp.audit.ToolAuditLog;
 import com.example.weatherbridgemcp.exception.WeatherServiceException;
 import com.example.weatherbridgemcp.model.ForecastData;
 import com.example.weatherbridgemcp.model.WeatherData;
@@ -55,14 +56,17 @@ public class WeatherService {
     private final RestTemplate restTemplate;
     private final String apiKey;
     private final String baseUrl;
+    private final ToolAuditLog auditLog;
 
     public WeatherService(
             RestTemplate restTemplate,
             @Value("${openweathermap.api-key}") String apiKey,
-            @Value("${openweathermap.base-url}") String baseUrl) {
+            @Value("${openweathermap.base-url}") String baseUrl,
+            ToolAuditLog auditLog) {
         this.restTemplate = restTemplate;
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
+        this.auditLog = auditLog;
     }
 
     /**
@@ -81,19 +85,25 @@ public class WeatherService {
             @ToolParam(description = "City name, for example \"London\" or \"New York\". "
                     + "A country code can follow a comma, for example \"Paris,FR\". At most 100 characters.")
             String city) {
-        String cityName = validateCity(city);
-        log.info("Fetching current weather for: {}", cityName);
+        ToolAuditLog.Call audit = auditLog.start("getCurrentWeather");
+        try {
+            String cityName = validateCity(city);
+            audit.arg("city", cityName);
+            log.debug("Fetching current weather for: {}", cityName);
 
-        URI uri = upstreamUri("/weather")
-                .encode()
-                .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
-                .toUri();
+            URI uri = upstreamUri("/weather")
+                    .encode()
+                    .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
+                    .toUri();
 
-        WeatherData data = callUpstream(cityName, () -> restTemplate.getForObject(uri, WeatherData.class));
-        if (data == null || data.getMain() == null) {
-            throw new WeatherServiceException("No data returned for city: " + cityName);
+            WeatherData data = callUpstream(cityName, () -> restTemplate.getForObject(uri, WeatherData.class));
+            if (data == null || data.getMain() == null) {
+                throw new WeatherServiceException("No data returned for city: " + cityName);
+            }
+            return audit.ok(formatCurrentWeather(data));
+        } catch (RuntimeException e) {
+            throw audit.failed(e);
         }
-        return formatCurrentWeather(data);
     }
 
     /**
@@ -119,23 +129,30 @@ public class WeatherService {
             String city,
             @ToolParam(description = "Number of calendar days to return, from 1 to 5. Day 1 is today.")
             int days) {
-        String cityName = validateCity(city);
-        validateDays(days);
-        log.info("Fetching {}-day forecast for: {}", days, cityName);
+        ToolAuditLog.Call audit = auditLog.start("getForecast");
+        try {
+            String cityName = validateCity(city);
+            audit.arg("city", cityName);
+            validateDays(days);
+            audit.arg("days", days);
+            log.debug("Fetching {}-day forecast for: {}", days, cityName);
 
-        // The first date has between 1 and 8 slots left and every later date has 8,
-        // so days * 8 slots always cover the requested number of calendar dates.
-        URI uri = upstreamUri("/forecast")
-                .queryParam("cnt", days * SLOTS_PER_DAY)
-                .encode()
-                .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
-                .toUri();
+            // The first date has between 1 and 8 slots left and every later date has 8,
+            // so days * 8 slots always cover the requested number of calendar dates.
+            URI uri = upstreamUri("/forecast")
+                    .queryParam("cnt", days * SLOTS_PER_DAY)
+                    .encode()
+                    .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
+                    .toUri();
 
-        ForecastData data = callUpstream(cityName, () -> restTemplate.getForObject(uri, ForecastData.class));
-        if (data == null || data.getList() == null || data.getList().isEmpty()) {
-            throw new WeatherServiceException("No forecast data returned for city: " + cityName);
+            ForecastData data = callUpstream(cityName, () -> restTemplate.getForObject(uri, ForecastData.class));
+            if (data == null || data.getList() == null || data.getList().isEmpty()) {
+                throw new WeatherServiceException("No forecast data returned for city: " + cityName);
+            }
+            return audit.ok(formatForecast(data, days));
+        } catch (RuntimeException e) {
+            throw audit.failed(e);
         }
-        return formatForecast(data, days);
     }
 
     // -------------------------------------------------------------------------

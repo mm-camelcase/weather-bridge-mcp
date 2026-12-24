@@ -1,6 +1,7 @@
 package com.example.weatherbridgemcp.service;
 
 import com.example.weatherbridgemcp.WeatherBridgeMcpApplication;
+import com.example.weatherbridgemcp.audit.ToolAuditLog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,8 @@ class WeatherToolDefinitionTest {
     }
 
     private Map<String, ToolDefinition> toolDefinitions() {
-        WeatherService service = new WeatherService(new RestTemplate(), "unused", "https://example.invalid");
+        WeatherService service = new WeatherService(
+                new RestTemplate(), "unused", "https://example.invalid", new ToolAuditLog("unused"));
         Map<String, ToolDefinition> byName = new HashMap<>();
         for (ToolCallback callback : new WeatherBridgeMcpApplication().weatherTools(service).getToolCallbacks()) {
             byName.put(callback.getToolDefinition().name(), callback.getToolDefinition());

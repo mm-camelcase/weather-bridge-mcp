@@ -1,6 +1,7 @@
 package com.example.weatherbridgemcp.service;
 
 import com.example.weatherbridgemcp.WeatherBridgeMcpApplication;
+import com.example.weatherbridgemcp.audit.ToolAuditLog;
 import com.example.weatherbridgemcp.exception.WeatherServiceException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -61,7 +62,7 @@ class UpstreamTimeoutTest {
         RestTemplate restTemplate = new WeatherBridgeMcpApplication()
                 .restTemplate(new RestTemplateBuilder(), Duration.ofSeconds(2), Duration.ofMillis(300));
         String baseUrl = "http://127.0.0.1:" + slowUpstream.getAddress().getPort();
-        WeatherService weatherService = new WeatherService(restTemplate, API_KEY, baseUrl);
+        WeatherService weatherService = new WeatherService(restTemplate, API_KEY, baseUrl, new ToolAuditLog(API_KEY));
 
         long start = System.nanoTime();
         assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
