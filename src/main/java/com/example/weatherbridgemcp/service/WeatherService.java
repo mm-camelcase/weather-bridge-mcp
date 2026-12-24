@@ -15,7 +15,18 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
@@ -34,6 +45,11 @@ public class WeatherService {
 
     static final int MIN_FORECAST_DAYS = 1;
     static final int MAX_FORECAST_DAYS = 5;
+
+    /** OpenWeatherMap returns the forecast in 3-hour slots, so 8 per day. */
+    private static final int SLOTS_PER_DAY = 8;
+
+    private static final DateTimeFormatter SLOT_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     private final RestTemplate restTemplate;
     private final String apiKey;
@@ -80,13 +96,17 @@ public class WeatherService {
      * MCP tool: returns a multi-day weather forecast for the given city.
      *
      * @param city city name, e.g. "Paris"
-     * @param days number of days to forecast (1–5)
-     * @return formatted daily forecast summary
+     * @param days number of calendar days to forecast (1 to 5), starting today
+     * @return one line per calendar date with the minimum and maximum temperature
      */
     @Tool(description = """
             Get a multi-day weather forecast for a city.
-            Provide the city name and the number of days (1 to 5).
-            Returns a daily summary with temperature, min/max, and conditions.
+            Provide the city name and the number of days (1 to 5). Day 1 is today.
+            Returns one line per calendar date in the city's local time, with the
+            minimum and maximum temperature (°C) across the 3-hour forecast slots
+            for that date and the most common conditions.
+            The first date only covers the slots still to come today, so it can be
+            a partial day. The line says so when that happens.
             Example cities: "Paris", "Berlin", "São Paulo".
             """)
     public String getForecast(String city, int days) {
@@ -94,8 +114,10 @@ public class WeatherService {
         validateDays(days);
         log.info("Fetching {}-day forecast for: {}", days, cityName);
 
+        // The first date has between 1 and 8 slots left and every later date has 8,
+        // so days * 8 slots always cover the requested number of calendar dates.
         URI uri = upstreamUri("/forecast")
-                .queryParam("cnt", days * 8) // OpenWeatherMap provides 3-hour slots; 8 per day
+                .queryParam("cnt", days * SLOTS_PER_DAY)
                 .encode()
                 .buildAndExpand(Map.of("city", cityName, "appid", apiKey))
                 .toUri();
@@ -217,40 +239,100 @@ public class WeatherService {
         );
     }
 
+    /**
+     * Groups the 3-hour slots by calendar date in the city's local time and reports
+     * the real minimum and maximum for each date.
+     */
     private String formatForecast(ForecastData data, int days) {
-        String cityName = (data.getCity() != null) ? data.getCity().getName() : "Unknown";
-        String country  = (data.getCity() != null && data.getCity().getCountry() != null)
-                ? ", " + data.getCity().getCountry() : "";
+        ForecastData.City city = data.getCity();
+        String cityName = (city != null && city.getName() != null) ? city.getName() : "Unknown";
+        String country  = (city != null && city.getCountry() != null) ? ", " + city.getCountry() : "";
+        ZoneOffset offset = cityOffset(city);
+
+        Map<LocalDate, List<Slot>> slotsByDate = new TreeMap<>();
+        for (ForecastData.ForecastItem item : data.getList()) {
+            if (item == null || item.getMain() == null || item.getDt() <= 0) {
+                continue;
+            }
+            OffsetDateTime localTime = Instant.ofEpochSecond(item.getDt()).atOffset(offset);
+            slotsByDate.computeIfAbsent(localTime.toLocalDate(), date -> new ArrayList<>())
+                    .add(new Slot(localTime, item.getMain(), item.getWeather()));
+        }
+        if (slotsByDate.isEmpty()) {
+            throw new WeatherServiceException("No usable forecast slots returned for city: " + cityName);
+        }
+
+        String dateBasis = (city != null && city.getTimezone() != null)
+                ? "dates in the city's local time, UTC" + offset.getId()
+                : "dates in UTC";
 
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format("%d-day forecast for %s%s:%n%n", days, cityName, country));
+        sb.append(String.format(Locale.ROOT, "%d-day forecast for %s%s (%s):\n\n", days, cityName, country, dateBasis));
 
-        // Take the mid-morning slot for each day (index 3 = +9 h from midnight = 09:00)
-        // OpenWeatherMap slots: 0→00:00, 1→03:00, 2→06:00, 3→09:00, 4→12:00 …
-        int slotsPerDay = 8;
-        for (int day = 0; day < days; day++) {
-            int slotIndex = day * slotsPerDay + Math.min(3, data.getList().size() - 1 - day * slotsPerDay);
-            if (slotIndex >= data.getList().size()) break;
+        // Slots after the requested number of dates belong to a partial extra day, so they are dropped.
+        slotsByDate.entrySet().stream().limit(days).forEach(entry -> {
+            List<Slot> slots = entry.getValue();
+            double min = slots.stream()
+                    .mapToDouble(slot -> Math.min(slot.main().getTemp(), slot.main().getTempMin()))
+                    .min().orElseThrow();
+            double max = slots.stream()
+                    .mapToDouble(slot -> Math.max(slot.main().getTemp(), slot.main().getTempMax()))
+                    .max().orElseThrow();
 
-            ForecastData.ForecastItem item = data.getList().get(slotIndex);
-            String desc = (item.getWeather() != null && !item.getWeather().isEmpty())
-                    ? capitalise(item.getWeather().get(0).getDescription())
-                    : "Unknown";
-            String date = (item.getDtTxt() != null && item.getDtTxt().length() >= 10)
-                    ? item.getDtTxt().substring(0, 10) : "N/A";
+            sb.append(String.format(Locale.ROOT, "  %s:  min %.1f°C / max %.1f°C, %s",
+                    entry.getKey(), min, max, mostCommonCondition(slots)));
+            if (slots.size() < SLOTS_PER_DAY) {
+                sb.append(String.format(Locale.ROOT, " (partial day: %d of %d slots, from %s)",
+                        slots.size(), SLOTS_PER_DAY, slots.get(0).localTime().format(SLOT_TIME)));
+            }
+            sb.append('\n');
+        });
 
-            sb.append(String.format("  %s:  %.1f°C (min %.1f°C / max %.1f°C)  —  %s%n",
-                    date,
-                    item.getMain().getTemp(),
-                    item.getMain().getTempMin(),
-                    item.getMain().getTempMax(),
-                    desc));
-        }
+        sb.append("\nMin and max are taken across the 3-hour forecast slots that fall on each date.\n");
         return sb.toString();
+    }
+
+    /** The city's UTC offset from the API response, or UTC when it is missing or out of range. */
+    private static ZoneOffset cityOffset(ForecastData.City city) {
+        if (city == null || city.getTimezone() == null) {
+            return ZoneOffset.UTC;
+        }
+        try {
+            return ZoneOffset.ofTotalSeconds(city.getTimezone());
+        } catch (DateTimeException e) {
+            return ZoneOffset.UTC;
+        }
+    }
+
+    /** The description seen in most slots. A tie goes to the one that appears first. */
+    private String mostCommonCondition(List<Slot> slots) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Slot slot : slots) {
+            List<ForecastData.ForecastItem.WeatherCondition> weather = slot.weather();
+            if (weather != null && !weather.isEmpty() && weather.get(0).getDescription() != null) {
+                counts.merge(weather.get(0).getDescription(), 1, Integer::sum);
+            }
+        }
+        String best = null;
+        int bestCount = 0;
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+            if (entry.getValue() > bestCount) {
+                best = entry.getKey();
+                bestCount = entry.getValue();
+            }
+        }
+        return best != null ? capitalise(best) : "Unknown";
     }
 
     private String capitalise(String text) {
         if (text == null || text.isEmpty()) return text;
         return Character.toUpperCase(text.charAt(0)) + text.substring(1);
+    }
+
+    /** One forecast slot with its start time at the city's UTC offset. */
+    private record Slot(
+            OffsetDateTime localTime,
+            ForecastData.ForecastItem.MainData main,
+            List<ForecastData.ForecastItem.WeatherCondition> weather) {
     }
 }

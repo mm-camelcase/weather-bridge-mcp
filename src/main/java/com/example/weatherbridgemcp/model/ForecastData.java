@@ -64,5 +64,8 @@ public class ForecastData {
     public static class City {
         private String name;
         private String country;
+
+        /** Shift from UTC in seconds, for example 3600 for UTC+1. Absent in some responses. */
+        private Integer timezone;
     }
 }
