@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.ArrayList;
@@ -14,10 +16,13 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /**
- * Checks the tool definitions an MCP client sees: names, descriptions and the
- * JSON schema of the parameters. Uses the same provider bean method as the application.
+ * Checks what an MCP client sees of the tools: names, descriptions, the JSON schema
+ * of the parameters and the form of the result. Uses the same provider bean method
+ * as the application.
  */
 class WeatherToolDefinitionTest {
 
@@ -50,11 +55,36 @@ class WeatherToolDefinitionTest {
         assertThat(requiredNames(forecast)).containsExactlyInAnyOrder("city", "days");
     }
 
+    @Test
+    void toolResultIsPlainTextNotAJsonEncodedString() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
+        upstream.expect(requestTo("https://example.invalid/weather?q=London&appid=unused&units=metric"))
+                .andRespond(withSuccess("""
+                        {"name": "London", "sys": {"country": "GB"}, "weather": [{"description": "mist"}],
+                         "main": {"temp": 15.0, "feels_like": 13.5, "temp_min": 12.0, "temp_max": 17.0,
+                                  "humidity": 80, "pressure": 1012}}
+                        """, MediaType.APPLICATION_JSON));
+        WeatherService service = new WeatherService(restTemplate, "unused", "https://example.invalid");
+
+        String result = toolCallbacks(service).get("getCurrentWeather").call("{\"city\": \"London\"}");
+
+        // The default converter would return "\"Current weather in London, GB:\\n  Conditions: ..." here.
+        assertThat(result).startsWith("Current weather in London, GB:\n  Conditions:   Mist\n");
+        assertThat(result).doesNotContain("\\n").doesNotContain("\"");
+    }
+
     private Map<String, ToolDefinition> toolDefinitions() {
         WeatherService service = new WeatherService(new RestTemplate(), "unused", "https://example.invalid");
         Map<String, ToolDefinition> byName = new HashMap<>();
+        toolCallbacks(service).forEach((name, callback) -> byName.put(name, callback.getToolDefinition()));
+        return byName;
+    }
+
+    private Map<String, ToolCallback> toolCallbacks(WeatherService service) {
+        Map<String, ToolCallback> byName = new HashMap<>();
         for (ToolCallback callback : new WeatherBridgeMcpApplication().weatherTools(service).getToolCallbacks()) {
-            byName.put(callback.getToolDefinition().name(), callback.getToolDefinition());
+            byName.put(callback.getToolDefinition().name(), callback);
         }
         return byName;
     }

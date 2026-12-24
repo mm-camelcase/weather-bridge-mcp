@@ -9,6 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 - `getForecast` reported one 3-hour slot per day and labelled its values as the daily minimum and maximum. It now groups the slots by calendar date in the city's local time and reports the real minimum and maximum for each date. The first date is marked when it is a partial day.
 - The city was not encoded in the OpenWeatherMap URL. A value such as `London&units=imperial` added upstream query parameters. The URL is now built and encoded with `UriComponentsBuilder`.
+- Tool results reached MCP clients as a JSON-encoded string: wrapped in quotes, with every line break turned into the characters `\n`. They are now returned as plain text.
 - Upstream 5xx responses, I/O errors and unreadable responses escaped as raw Spring exceptions. They are now mapped to the upstream error (502 on the REST endpoints).
 - The `dev` profile logged the full upstream request URL, including the API key, at DEBUG. The HTTP client loggers now stay at INFO and the log pattern masks any `appid` value.
 - Version 1.0.0 was dated 2025-05-03 in this file. The code first landed on 2026-04-09.

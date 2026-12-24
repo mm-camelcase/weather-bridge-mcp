@@ -71,7 +71,7 @@ public class WeatherService {
      * @param city city name, e.g. "London" or "New York"
      * @return formatted weather summary
      */
-    @Tool(description = """
+    @Tool(resultConverter = PlainTextToolResultConverter.class, description = """
             Get the current weather conditions for a city.
             Returns temperature (°C), feels-like temperature, weather description,
             humidity, wind speed, pressure, and visibility.
@@ -103,7 +103,7 @@ public class WeatherService {
      * @param days number of calendar days to forecast (1 to 5), starting today
      * @return one line per calendar date with the minimum and maximum temperature
      */
-    @Tool(description = """
+    @Tool(resultConverter = PlainTextToolResultConverter.class, description = """
             Get a multi-day weather forecast for a city.
             Provide the city name and the number of days (1 to 5). Day 1 is today.
             Returns one line per calendar date in the city's local time, with the
