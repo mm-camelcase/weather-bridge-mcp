@@ -31,16 +31,17 @@ public class ForecastData {
         @Data
         @JsonIgnoreProperties(ignoreUnknown = true)
         public static class MainData {
-            private double temp;
+            /** Boxed, like the minimum and maximum, so an absent value is null and not 0. */
+            private Double temp;
 
             @JsonProperty("feels_like")
             private double feelsLike;
 
             @JsonProperty("temp_min")
-            private double tempMin;
+            private Double tempMin;
 
             @JsonProperty("temp_max")
-            private double tempMax;
+            private Double tempMax;
 
             private int humidity;
         }
@@ -64,5 +65,8 @@ public class ForecastData {
     public static class City {
         private String name;
         private String country;
+
+        /** Shift from UTC in seconds, for example 3600 for UTC+1. Absent in some responses. */
+        private Integer timezone;
     }
 }
