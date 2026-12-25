@@ -70,8 +70,8 @@ class ToolAuditLogTest {
         for (int codePoint : codePoints) {
             assertThat(output.getAll()).doesNotContain(Character.toString(codePoint));
         }
-        // Ordinary non-Latin text is left alone. The console encoding decides how it prints.
-        assertThat(output.getAll()).doesNotContain("city=\"  \"");
+        // Ordinary non-Latin text is left alone.
+        assertThat(output.getAll()).contains("args={city=\"\u6771\u4EAC\"} outcome=ok");
     }
 
     @Test
