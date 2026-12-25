@@ -100,30 +100,34 @@ public class WeatherService {
      * MCP tool: returns a multi-day weather forecast for the given city.
      *
      * @param city city name, e.g. "Paris"
-     * @param days number of calendar days to forecast (1 to 5), starting today
+     * @param days number of calendar days to forecast (1 to 5), starting with the first
+     *             date that still has forecast slots, normally today in the city's local time
      * @return one line per calendar date with the minimum and maximum temperature
      */
     @Tool(resultConverter = PlainTextToolResultConverter.class, description = """
             Get a multi-day weather forecast for a city.
-            Provide the city name and the number of days (1 to 5). Day 1 is today.
+            Provide the city name and the number of days (1 to 5). Day 1 is the first
+            date that still has forecast slots. That is normally today in the city's
+            local time, but late in the evening it can be tomorrow.
             Returns one line per calendar date in the city's local time, with the
             minimum and maximum temperature (°C) across the 3-hour forecast slots
             for that date and the most common conditions.
-            The first date only covers the slots still to come today, so it can be
-            a partial day. The line says so when that happens.
+            The first date only covers the slots still to come, so it can be a
+            partial day. The line says so when that happens.
             Example cities: "Paris", "Berlin", "São Paulo".
             """)
     public String getForecast(
             @ToolParam(description = "City name, for example \"Paris\" or \"São Paulo\". "
                     + "A country code can follow a comma, for example \"Berlin,DE\". At most 100 characters.")
             String city,
-            @ToolParam(description = "Number of calendar days to return, from 1 to 5. Day 1 is today.")
+            @ToolParam(description = "Number of calendar days to return, from 1 to 5. "
+                    + "Day 1 is the first date that still has forecast slots, normally today in the city's local time.")
             int days) {
         String cityName = validateCity(city);
         validateDays(days);
         log.info("Fetching {}-day forecast for: {}", days, cityName);
 
-        // The first date has between 1 and 8 slots left and every later date has 8,
+        // The first date with slots (normally today) has 1 to 8 of them and every later date has 8,
         // so days * 8 slots always cover the requested number of calendar dates.
         URI uri = upstreamUri("/forecast")
                 .queryParam("cnt", days * SLOTS_PER_DAY)

@@ -36,7 +36,9 @@ class WeatherToolDefinitionTest {
         assertThat(tools.get("getCurrentWeather").description()).contains("current weather");
         assertThat(tools.get("getForecast").description())
                 .contains("minimum and maximum temperature")
-                .contains("partial day");
+                .contains("first\ndate that still has forecast slots")
+                .contains("partial day")
+                .doesNotContain("Day 1 is today");
     }
 
     @Test
@@ -51,7 +53,7 @@ class WeatherToolDefinitionTest {
         JsonNode forecast = objectMapper.readTree(tools.get("getForecast").inputSchema());
         assertThat(forecast.at("/properties/city/description").asText()).contains("City name", "100 characters");
         assertThat(forecast.at("/properties/days/type").asText()).isEqualTo("integer");
-        assertThat(forecast.at("/properties/days/description").asText()).contains("from 1 to 5");
+        assertThat(forecast.at("/properties/days/description").asText()).contains("from 1 to 5", "first date that still has forecast slots");
         assertThat(requiredNames(forecast)).containsExactlyInAnyOrder("city", "days");
     }
 

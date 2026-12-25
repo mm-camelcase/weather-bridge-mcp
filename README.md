@@ -71,7 +71,7 @@ graph TB
 | Tool | Description | Parameters |
 |------|-------------|------------|
 | `getCurrentWeather` | Current conditions for a city | `city`, for example `"London"` or `"Paris,FR"` |
-| `getForecast` | Minimum and maximum temperature per calendar date | `city`, `days` (1 to 5, day 1 is today) |
+| `getForecast` | Minimum and maximum temperature per calendar date | `city`, `days` (1 to 5, day 1 is the first date that still has forecast slots, normally today) |
 
 Both tools return a human-readable summary that the AI model uses to compose its response.
 
@@ -79,7 +79,8 @@ How `getForecast` builds its answer:
 
 - OpenWeatherMap returns the forecast as 3-hour slots. The server groups the slots by calendar date, using the city's UTC offset from the API response. If the response has no offset, it groups in UTC.
 - For each date it reports the lowest and highest temperature across that date's slots, and the conditions that appear in most slots.
-- The first date is today and only covers the slots still to come, so it can be a partial day. The line says how many slots it covers.
+- The forecast starts with the first date that still has forecast slots. That is normally today in the city's local time. Once the last slot of the day has passed, it is tomorrow.
+- The first date only covers the slots still to come, so it can be a partial day. The line says how many slots it covers.
 
 Input rules, for both tools:
 
