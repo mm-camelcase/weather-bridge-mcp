@@ -35,11 +35,14 @@ import java.io.IOException;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class RateLimitFilter extends OncePerRequestFilter {
 
+    static final int DEFAULT_REQUESTS_PER_MINUTE = 60;
+
     private final ClientRateLimiter limiter;
 
+    /** @param requestsPerMinute the configured limit, or {@code null} when the setting is empty */
     @Autowired
-    public RateLimitFilter(@Value("${weatherbridge.security.rate-limit-per-minute:60}") int requestsPerMinute) {
-        this(new ClientRateLimiter(requestsPerMinute));
+    public RateLimitFilter(@Value("${weatherbridge.security.rate-limit-per-minute:}") Integer requestsPerMinute) {
+        this(new ClientRateLimiter(requestsPerMinute != null ? requestsPerMinute : DEFAULT_REQUESTS_PER_MINUTE));
     }
 
     RateLimitFilter(ClientRateLimiter limiter) {

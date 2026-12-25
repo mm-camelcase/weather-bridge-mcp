@@ -314,7 +314,7 @@ The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile 
 |----------|----------|-------------|
 | `OPENWEATHERMAP_API_KEY` | Yes | API key from [openweathermap.org](https://openweathermap.org/api) |
 | `MCP_AUTH_TOKEN` | No | Shared bearer token. When set, requests need `Authorization: Bearer <token>`. See [Security](#security). |
-| `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute allowed per remote address. Default `60`, `0` turns the limit off. |
+| `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute allowed per remote address. Default `60`, also when it is set but empty. `0` turns the limit off. |
 
 ---
 
