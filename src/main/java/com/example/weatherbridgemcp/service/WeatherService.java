@@ -269,7 +269,7 @@ public class WeatherService {
 
         Map<LocalDate, List<Slot>> slotsByDate = new TreeMap<>();
         for (ForecastData.ForecastItem item : data.getList()) {
-            if (item == null || item.getMain() == null || item.getDt() <= 0) {
+            if (item == null || item.getMain() == null || item.getMain().getTemp() == null || item.getDt() <= 0) {
                 continue;
             }
             OffsetDateTime localTime = Instant.ofEpochSecond(item.getDt()).atOffset(offset);
@@ -293,10 +293,10 @@ public class WeatherService {
         slotsByDate.entrySet().stream().limit(days).forEach(entry -> {
             List<Slot> slots = entry.getValue();
             double min = slots.stream()
-                    .mapToDouble(slot -> Math.min(slot.main().getTemp(), slot.main().getTempMin()))
+                    .mapToDouble(slot -> Math.min(slot.main().getTemp(), orTemp(slot, slot.main().getTempMin())))
                     .min().orElseThrow();
             double max = slots.stream()
-                    .mapToDouble(slot -> Math.max(slot.main().getTemp(), slot.main().getTempMax()))
+                    .mapToDouble(slot -> Math.max(slot.main().getTemp(), orTemp(slot, slot.main().getTempMax())))
                     .max().orElseThrow();
 
             sb.append(String.format(Locale.ROOT, "  %s:  min %.1f°C / max %.1f°C, %s",
@@ -310,6 +310,11 @@ public class WeatherService {
 
         sb.append("\nMin and max are taken across the 3-hour forecast slots that fall on each date.\n");
         return sb.toString();
+    }
+
+    /** The slot's minimum or maximum, or its {@code temp} when the API response leaves that value out. */
+    private static double orTemp(Slot slot, Double value) {
+        return value != null ? value : slot.main().getTemp();
     }
 
     /** The city's UTC offset from the API response, or UTC when it is missing or out of range. */

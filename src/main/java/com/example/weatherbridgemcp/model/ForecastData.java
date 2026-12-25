@@ -31,16 +31,17 @@ public class ForecastData {
         @Data
         @JsonIgnoreProperties(ignoreUnknown = true)
         public static class MainData {
-            private double temp;
+            /** Boxed, like the minimum and maximum, so an absent value is null and not 0. */
+            private Double temp;
 
             @JsonProperty("feels_like")
             private double feelsLike;
 
             @JsonProperty("temp_min")
-            private double tempMin;
+            private Double tempMin;
 
             @JsonProperty("temp_max")
-            private double tempMax;
+            private Double tempMax;
 
             private int humidity;
         }
