@@ -24,7 +24,8 @@ import java.io.IOException;
  * <p>The client is the remote address of the connection. The bearer token is not used as
  * the key because every caller shares the same token. Forwarding headers such as
  * {@code X-Forwarded-For} are ignored because a caller can set them to anything, so
- * behind a reverse proxy all callers count as one client.
+ * behind a reverse proxy all callers count as one client. That relies on
+ * {@code server.forward-headers-strategy=none} in {@code application.properties}.
  *
  * <p>The filter runs before {@link BearerTokenAuthFilter}, so requests with a wrong token
  * count against the limit too. That slows down token guessing.
