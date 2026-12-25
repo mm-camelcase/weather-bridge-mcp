@@ -15,7 +15,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Version 1.0.0 was dated 2025-05-03 in this file. The code first landed on 2026-04-09.
 
 ### Added
-- Input validation: `city` must not be blank, is at most 100 characters and has no control characters. `days` is 1 to 5. Failures are client errors.
+- Input validation: `city` must not be blank, is at most 100 characters and has no control characters. `days` is required over MCP and is 1 to 5. Failures are client errors.
 - Connect and read timeouts for calls to OpenWeatherMap (`openweathermap.connect-timeout`, `openweathermap.read-timeout`).
 - `@ToolParam` descriptions on the tool parameters.
 - Tests for all of the above, including forecast fixtures with several slots per day.

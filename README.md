@@ -85,8 +85,9 @@ How `getForecast` builds its answer:
 Input rules, for both tools:
 
 - `city` must not be blank, is trimmed, can be at most 100 characters and must not contain control characters.
-- `days` must be between 1 and 5.
-- A broken rule returns a clear error to the client and no request is sent to OpenWeatherMap. Over the REST test endpoints the status is 400.
+- `days` is required and must be between 1 and 5. The REST test endpoint uses 3 when it is left out.
+- A broken rule returns an error that names the rule, and no request is sent to OpenWeatherMap. Over the REST test endpoints the status is 400.
+- A `days` value that cannot be read as a whole number, such as `2.7`, `"abc"` or `99999999999`, fails before these checks. The client still gets an error and no request is sent, but over MCP the text is Java's own conversion message, for example `Rounding necessary`.
 
 ---
 

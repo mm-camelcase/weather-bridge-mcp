@@ -122,7 +122,7 @@ public class WeatherService {
             String city,
             @ToolParam(description = "Number of calendar days to return, from 1 to 5. "
                     + "Day 1 is the first date that still has forecast slots, normally today in the city's local time.")
-            int days) {
+            Integer days) {
         String cityName = validateCity(city);
         validateDays(days);
         log.info("Fetching {}-day forecast for: {}", days, cityName);
@@ -165,7 +165,12 @@ public class WeatherService {
         return trimmed;
     }
 
-    static void validateDays(int days) {
+    /** {@code days} is boxed so that a missing or null MCP argument gets a clear message, not a NullPointerException. */
+    static void validateDays(Integer days) {
+        if (days == null) {
+            throw WeatherServiceException.clientError("Forecast days is required and must be between "
+                    + MIN_FORECAST_DAYS + " and " + MAX_FORECAST_DAYS + ".");
+        }
         if (days < MIN_FORECAST_DAYS || days > MAX_FORECAST_DAYS) {
             throw WeatherServiceException.clientError("Forecast days must be between "
                     + MIN_FORECAST_DAYS + " and " + MAX_FORECAST_DAYS + ", received: " + days);
