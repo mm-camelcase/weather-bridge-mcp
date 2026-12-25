@@ -19,7 +19,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Connect and read timeouts for calls to OpenWeatherMap (`openweathermap.connect-timeout`, `openweathermap.read-timeout`).
 - `@ToolParam` descriptions on the tool parameters.
 - Tests for all of the above, including forecast fixtures with several slots per day.
-- "How this was built" section in the README.
 
 ### Changed
 - Client set-up notes now give steps for Claude Code, with the documented config file locations. The Claude Desktop JSON example was removed because the official guide does not document that entry. The Linux path for the Claude Desktop config file was corrected.

@@ -302,19 +302,6 @@ The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile 
 
 ---
 
-## How this was built
-
-Most of this code was written by a coding agent. The Git history shows it, and this section says what the history does and does not show.
-
-- **3 May 2025.** The owner created the repository with a README that described the plan, and a diagram. There was no code.
-- **9 April 2026.** Claude, a coding agent, wrote the implementation: the server, the tests, CI, the Docker files and the docs. The commits are authored as `Claude`. The owner opened [PR #3](https://github.com/mm-camelcase/weather-bridge-mcp/pull/3) and merged it. The first CI run on that pull request failed with a compile error, and the agent fixed it in a second commit before the merge.
-- **9 April 2026.** [PR #4](https://github.com/mm-camelcase/weather-bridge-mcp/pull/4) fixed six items from a code review done after that merge. The agent wrote the fixes and the owner merged them. The review itself is recorded only in the description of that pull request. Neither pull request has review comments on GitHub.
-- **December 2026.** A written review of the repository found that the forecast tool reported wrong minimum and maximum values, that the city was not encoded in the upstream URL, that there were no timeouts, and that the client set-up notes were out of date. [PR #7](https://github.com/mm-camelcase/weather-bridge-mcp/pull/7) fixes those. A coding agent wrote it from the review notes.
-
-Every merge to `main` was made by the owner.
-
----
-
 ## Resources
 
 - [Model Context Protocol (MCP) Documentation](https://modelcontextprotocol.io/docs)
