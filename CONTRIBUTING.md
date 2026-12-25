@@ -54,5 +54,5 @@ docker-compose up --build
 ## Opening a pull request
 
 1. Fork the repo and create a feature branch: `git checkout -b feature/my-thing`
-2. Run `mvn verify` to confirm all tests pass
+2. Run `make check` to confirm the build and all tests pass. CI runs the same command
 3. Open a PR against `main` with a clear description of the change

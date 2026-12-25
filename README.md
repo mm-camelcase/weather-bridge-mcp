@@ -305,6 +305,8 @@ mvn clean package -DskipTests
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
+`make check` runs everything CI runs: a clean build, every test and the layering rules in `ArchitectureTest`. It needs Java 21 and Maven, and no API key.
+
 The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile keeps the HTTP client loggers at INFO, and the log pattern masks any `appid=` value, so the key is not written to the log. `DevProfileLoggingTest` checks this.
 
 ---
