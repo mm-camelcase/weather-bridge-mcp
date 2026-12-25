@@ -99,7 +99,7 @@ Input rules, for both tools:
 git clone https://github.com/mm-camelcase/weather-bridge-mcp.git
 cd weather-bridge-mcp
 cp .env.example .env           # add your OPENWEATHERMAP_API_KEY
-docker-compose up
+docker-compose up --build
 ```
 
 **Connect Claude Code:**
@@ -283,7 +283,7 @@ weather-bridge-mcp/
 │   ├── application.properties             # Server + MCP + API configuration
 │   ├── application-dev.properties         # Debug logging profile
 │   └── logback-spring.xml                 # Log pattern, masks the API key
-├── src/test/                              # Tests (MockRestServiceServer, no live API calls)
+├── src/test/                              # Tests (mocked or local upstream, no live API calls)
 ├── claude-config/                         # Client set-up notes (Claude Code, Claude Desktop)
 ├── Dockerfile                             # Multi-stage build
 ├── docker-compose.yml
@@ -295,7 +295,7 @@ weather-bridge-mcp/
 ## Development
 
 ```bash
-# Run tests (no API key needed — uses MockRestServiceServer)
+# Run tests (no API key needed: the upstream is a mock or a local server)
 mvn test
 
 # Build a fat JAR
@@ -349,7 +349,7 @@ Run with a token:
 
 ```bash
 export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
-docker-compose up        # or: mvn spring-boot:run
+docker-compose up --build        # or: mvn spring-boot:run
 
 claude mcp add --transport sse weather-bridge http://localhost:8080/sse \
   --header "Authorization: Bearer $MCP_AUTH_TOKEN"

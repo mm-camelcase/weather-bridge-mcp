@@ -38,7 +38,7 @@ curl "http://localhost:8080/weather/forecast/Paris?days=3"
 mvn test
 ```
 
-Tests use `MockRestServiceServer` — no real API calls are made, so no API key is needed.
+Tests use `MockRestServiceServer` or a local HTTP server in place of OpenWeatherMap. No real API calls are made, so no API key is needed.
 
 ## Docker
 

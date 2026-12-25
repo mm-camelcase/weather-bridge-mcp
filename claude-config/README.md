@@ -1,6 +1,6 @@
 # Connecting an MCP client to Weather Bridge MCP
 
-Start the server first (`mvn spring-boot:run` or `docker-compose up`). It listens on `http://localhost:8080` and speaks the MCP HTTP+SSE transport at `/sse`.
+Start the server first (`mvn spring-boot:run` or `docker-compose up --build`). It listens on `http://localhost:8080` and speaks the MCP HTTP+SSE transport at `/sse`.
 
 The steps below follow the official docs as they read in December 2026. They were not run against a live client for this repository:
 
