@@ -1,8 +1,9 @@
 package com.example.weatherbridgemcp.security;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 /**
@@ -13,7 +14,9 @@ import java.util.function.LongSupplier;
  * it is lost on restart and is not shared between instances.
  *
  * <p>The table of clients is bounded. Idle clients are dropped once their bucket is full
- * again, and when the table is full new clients are refused until space frees up.
+ * again. When the table is full, a new client replaces the one that has been quiet the
+ * longest, so new clients are never locked out. A dropped client that comes back starts
+ * with a full bucket.
  */
 public class ClientRateLimiter {
 
@@ -23,8 +26,14 @@ public class ClientRateLimiter {
 
     private final int requestsPerMinute;
     private final LongSupplier nanoClock;
-    private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
-    private final AtomicLong lastPurgeNanos;
+
+    /** In access order, least recently seen first. Guarded by {@code this}. */
+    private final Map<String, Bucket> buckets = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Bucket> eldest) {
+            return size() > MAX_TRACKED_CLIENTS;
+        }
+    };
 
     public ClientRateLimiter(int requestsPerMinute) {
         this(requestsPerMinute, System::nanoTime);
@@ -33,7 +42,6 @@ public class ClientRateLimiter {
     ClientRateLimiter(int requestsPerMinute, LongSupplier nanoClock) {
         this.requestsPerMinute = requestsPerMinute;
         this.nanoClock = nanoClock;
-        this.lastPurgeNanos = new AtomicLong(nanoClock.getAsLong());
     }
 
     /** A limit of zero or less turns the limiter off. */
@@ -50,62 +58,49 @@ public class ClientRateLimiter {
      *
      * @return 0 when the request is allowed, otherwise the number of seconds to wait
      */
-    public long tryAcquire(String clientKey) {
+    public synchronized long tryAcquire(String clientKey) {
         if (!isEnabled()) {
             return 0;
         }
         long now = nanoClock.getAsLong();
-        purgeIdleClients(now);
+        forgetIdleClients(now);
 
-        if (buckets.size() >= MAX_TRACKED_CLIENTS && !buckets.containsKey(clientKey)) {
-            return TimeUnit.NANOSECONDS.toSeconds(WINDOW_NANOS);
+        Bucket bucket = buckets.computeIfAbsent(clientKey, key -> new Bucket(requestsPerMinute, now));
+        bucket.refill(now, requestsPerMinute);
+        if (bucket.tokens >= 1.0) {
+            bucket.tokens -= 1.0;
+            return 0;
         }
-
-        long[] retryAfterSeconds = {0};
-        buckets.compute(clientKey, (key, existing) -> {
-            Bucket bucket = (existing != null) ? existing : new Bucket(requestsPerMinute, now);
-            bucket.refill(now, requestsPerMinute);
-            if (bucket.tokens >= 1.0) {
-                bucket.tokens -= 1.0;
-            } else {
-                double nanosPerToken = (double) WINDOW_NANOS / requestsPerMinute;
-                long waitNanos = (long) Math.ceil((1.0 - bucket.tokens) * nanosPerToken);
-                retryAfterSeconds[0] = Math.max(1, (long) Math.ceil(waitNanos / 1_000_000_000.0));
-            }
-            return bucket;
-        });
-        return retryAfterSeconds[0];
+        double nanosPerToken = (double) WINDOW_NANOS / requestsPerMinute;
+        long waitNanos = (long) Math.ceil((1.0 - bucket.tokens) * nanosPerToken);
+        return Math.max(1, (long) Math.ceil(waitNanos / 1_000_000_000.0));
     }
 
-    int trackedClients() {
+    synchronized int trackedClients() {
         return buckets.size();
     }
 
     /** A bucket untouched for a full window is full again, so forgetting it changes nothing. */
-    private void purgeIdleClients(long now) {
-        long lastPurge = lastPurgeNanos.get();
-        if (now - lastPurge < WINDOW_NANOS || !lastPurgeNanos.compareAndSet(lastPurge, now)) {
-            return;
+    private void forgetIdleClients(long now) {
+        Iterator<Bucket> leastRecentFirst = buckets.values().iterator();
+        while (leastRecentFirst.hasNext() && now - leastRecentFirst.next().lastSeenNanos >= WINDOW_NANOS) {
+            leastRecentFirst.remove();
         }
-        buckets.entrySet().removeIf(entry -> now - entry.getValue().lastSeenNanos >= WINDOW_NANOS);
     }
 
-    /** Only read and written inside {@code ConcurrentHashMap.compute}, which locks the entry. */
+    /** Only read and written while holding the limiter's lock. */
     private static final class Bucket {
         private double tokens;
-        private long lastRefillNanos;
-        private volatile long lastSeenNanos;
+        private long lastSeenNanos;
 
         private Bucket(int capacity, long now) {
             this.tokens = capacity;
-            this.lastRefillNanos = now;
             this.lastSeenNanos = now;
         }
 
         private void refill(long now, int capacity) {
-            double refilled = (double) (now - lastRefillNanos) * capacity / WINDOW_NANOS;
+            double refilled = (double) (now - lastSeenNanos) * capacity / WINDOW_NANOS;
             tokens = Math.min(capacity, tokens + refilled);
-            lastRefillNanos = now;
             lastSeenNanos = now;
         }
     }

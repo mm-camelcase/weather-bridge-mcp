@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -82,14 +83,31 @@ class ClientRateLimiterTest {
     }
 
     @Test
-    void whenTheClientTableIsFullNewClientsAreRefusedAndKnownClientsStillWork() {
-        ClientRateLimiter limiter = new ClientRateLimiter(100, now::get);
+    void whenTheClientTableIsFullANewClientReplacesTheOneQuietLongest() {
+        ClientRateLimiter limiter = new ClientRateLimiter(1, now::get);
         for (int i = 0; i < ClientRateLimiter.MAX_TRACKED_CLIENTS; i++) {
             assertThat(limiter.tryAcquire("client-" + i)).isZero();
         }
+        // client-0 has used its budget. This refused request makes it the most recently seen.
+        assertThat(limiter.tryAcquire("client-0")).isPositive();
 
-        assertThat(limiter.tryAcquire("one-client-too-many")).isEqualTo(60);
-        assertThat(limiter.tryAcquire("client-0")).isZero();
+        assertThat(limiter.tryAcquire("newcomer")).isZero();
+        assertThat(limiter.tryAcquire("newcomer")).isPositive();
+
         assertThat(limiter.trackedClients()).isEqualTo(ClientRateLimiter.MAX_TRACKED_CLIENTS);
+        assertThat(limiter.tryAcquire("client-0")).isPositive();  // still tracked
+        assertThat(limiter.tryAcquire("client-1")).isZero();      // was dropped, so it starts afresh
+        assertThat(limiter.trackedClients()).isEqualTo(ClientRateLimiter.MAX_TRACKED_CLIENTS);
+    }
+
+    @Test
+    void concurrentRequestsFromOneClientNeverExceedTheLimit() {
+        ClientRateLimiter limiter = new ClientRateLimiter(50, now::get);
+
+        long allowed = IntStream.range(0, 2000).parallel()
+                .filter(i -> limiter.tryAcquire("10.0.0.1") == 0)
+                .count();
+
+        assertThat(allowed).isEqualTo(50);
     }
 }
