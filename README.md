@@ -272,9 +272,10 @@ weather-bridge-mcp/
 │   ├── security/
 │   │   ├── BearerTokenAuthFilter.java     # Optional bearer token (MCP_AUTH_TOKEN)
 │   │   ├── RateLimitFilter.java           # 429 above the per-client limit
-│   │   └── ClientRateLimiter.java         # In-memory token bucket
+│   │   ├── ClientRateLimiter.java         # In-memory token bucket
+│   │   └── OpenPaths.java                 # The health check, open to everyone
 │   ├── audit/
-│   │   └── ToolAuditLog.java              # One log line per tool call
+│   │   └── ToolAuditLog.java              # One log line per call that reaches a tool
 │   └── exception/
 │       ├── WeatherServiceException.java
 │       └── GlobalExceptionHandler.java
@@ -336,13 +337,13 @@ graph LR
 
 | Control | What it does | Default |
 |---------|--------------|---------|
-| Bearer token | When `MCP_AUTH_TOKEN` is set, every request except `GET /weather/health` must carry `Authorization: Bearer <token>`. That covers the MCP endpoints (`/sse`, `/mcp/message`) and the REST test endpoints. Without it the answer is 401. The comparison is constant-time. | Off. The server logs a warning at start-up when it runs without a token. |
+| Bearer token | When `MCP_AUTH_TOKEN` is set, every request except a `GET` or `HEAD` of `/weather/health` must carry `Authorization: Bearer <token>`. That covers the MCP endpoints (`/sse`, `/mcp/message`) and the REST test endpoints. Without it the answer is 401. The comparison is constant-time. | Off. The server logs a warning at start-up when it runs without a token. |
 | Rate limit | A token bucket per remote address. A client can use its whole budget in one burst, and the budget refills evenly over a minute, so a new client can make up to about twice the limit in its first minute. Above the limit the answer is 429 with a `Retry-After` header. It runs before the token check, so requests with a wrong token count as well. The health check is not limited. | 60 requests a minute. Set `MCP_RATE_LIMIT_PER_MINUTE` to change it, `0` turns it off. |
-| Audit log | One INFO line per tool call with the tool name, the arguments that passed validation, the outcome and the duration. | On. |
+| Audit log | One INFO line for each call that reaches a tool, over MCP or the REST test endpoints: the tool name, the arguments that passed validation, the outcome and the duration. A call with a missing or out-of-range argument is included. The limits below list the calls that leave no line. | On. |
 | Localhost binding | `docker-compose.yml` publishes the port on `127.0.0.1` only. | On, for Docker Compose only. |
 | Input validation | `city` and `days` are checked before any upstream call, and the city is percent-encoded in the upstream URL. | On. |
 | Upstream timeouts | Connect 2 seconds, read 5 seconds. | On. |
-| API key handling | The key is read from the environment. The request URL, which carries the key, is never put in an error message or a log line. Audit lines have the key removed, and the log pattern masks any `appid=` value. | On. |
+| API key handling | The key is read from the environment. The query string of the request URL, which carries the key, is never put in an error message or a log line. Audit lines have the key removed, and the log pattern masks any `appid=` value. | On. |
 
 Run with a token:
 
@@ -370,6 +371,7 @@ tool_call tool=getForecast args={city="Berlin"} outcome=client_error duration_ms
 - **Off by default.** Without `MCP_AUTH_TOKEN` there is no authentication at all, only the start-up warning.
 - **Localhost binding is Docker Compose only.** Started with Maven or `java -jar`, the server listens on all network interfaces. Set `SERVER_ADDRESS=127.0.0.1` to change that.
 - **The rate limiter is in memory.** Its state is lost on restart and is not shared between instances. It counts per remote address, so callers behind the same proxy or NAT share one budget. Forwarding headers such as `X-Forwarded-For` are ignored, because a caller can set them to anything. `application.properties` sets `server.forward-headers-strategy=none` for this, since Spring Boot trusts those headers by default on Kubernetes and some other platforms. It tracks at most 10,000 addresses at a time. Beyond that a new address replaces the one that has been quiet the longest, which starts with a full budget if it comes back. A caller with many addresses gets a budget for each of them. It limits requests to this server, not calls to OpenWeatherMap as such.
+- **Some rejected calls are not audited.** There is no audit line for a request answered with 401 or 429, for an unknown tool name, or for a `days` value that cannot be read as a whole number, such as `"abc"` or `2.7`. None of these reach OpenWeatherMap.
 - **The audit log is an ordinary log line.** It goes to standard output with the rest of the application log. It is not tamper-evident and is not shipped anywhere. It does not say who called: every caller shares one token, and the line carries no client address.
 - **No `Origin` header check.** The MCP specification asks HTTP servers to validate `Origin` to stop DNS rebinding from a web page. This server does not. With a token set, such a page would also need the token.
 - **Deprecated transport.** The server speaks HTTP+SSE only. The MCP specification deprecated that transport in revision 2025-03-26 and replaced it with Streamable HTTP. Moving to Streamable HTTP needs a newer Spring AI than the 1.0.3 used here. That is not done.

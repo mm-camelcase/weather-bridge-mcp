@@ -12,15 +12,20 @@ import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Writes one INFO line per tool call: tool name, validated arguments, outcome and duration.
+ * Writes one INFO line for each call that reaches a tool method: tool name, validated
+ * arguments, outcome and duration.
  *
  * <pre>
  * tool_call tool=getForecast args={city="Berlin", days=3} outcome=ok duration_ms=142
- * tool_call tool=getForecast args={days=9} outcome=client_error duration_ms=0 reason="Forecast days must be ..."
+ * tool_call tool=getForecast args={city="Berlin"} outcome=client_error duration_ms=0 reason="Forecast days must be ..."
  * </pre>
  *
- * <p>Only arguments that passed validation are recorded, so a rejected value never reaches
- * the log. The OpenWeatherMap API key is removed from every field before the line is written.
+ * <p>Calls that fail before the tool method runs leave no line: an unknown tool name, arguments
+ * that cannot be converted to the parameter types, and requests answered with 401 or 429.
+ *
+ * <p>Only arguments that passed validation are recorded in {@code args}. A rejected city is never
+ * logged. A rejected number of days appears in the reason. The OpenWeatherMap API key is removed
+ * from every argument and reason before the line is written.
  */
 @Component
 public class ToolAuditLog {

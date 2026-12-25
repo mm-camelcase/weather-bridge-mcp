@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
+import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * End-to-end test at the MCP level.
@@ -158,6 +160,44 @@ class McpEndpointIntegrationTest {
         assertThat(UPSTREAM_REQUESTS).isEmpty();
         assertThat(output.getAll()).contains("tool_call tool=getCurrentWeather args={} outcome=client_error");
         assertThat(output.getAll()).contains("tool_call tool=getForecast args={city=\"Berlin\"} outcome=client_error");
+    }
+
+    @Test
+    void callTool_withMissingArguments_returnsAClearErrorAndIsAudited(CapturedOutput output) {
+        try (McpSyncClient client = connect(AUTH_TOKEN)) {
+            McpSchema.CallToolResult noDays = client.callTool(
+                    new McpSchema.CallToolRequest("getForecast", Map.of("city", "Berlin")));
+            McpSchema.CallToolResult noCity = client.callTool(
+                    new McpSchema.CallToolRequest("getCurrentWeather", Map.of()));
+
+            assertThat(noDays.isError()).isTrue();
+            assertThat(text(noDays)).isEqualTo("Forecast days is required and must be between 1 and 5.");
+            assertThat(noCity.isError()).isTrue();
+            assertThat(text(noCity)).isEqualTo("City must not be blank.");
+        }
+
+        assertThat(UPSTREAM_REQUESTS).isEmpty();
+        assertThat(output.getAll()).contains("tool_call tool=getForecast args={city=\"Berlin\"} outcome=client_error");
+        assertThat(output.getAll()).contains("tool_call tool=getCurrentWeather args={} outcome=client_error");
+    }
+
+    /** The README says these calls leave no audit line. Update it if this changes. */
+    @Test
+    void callsThatNeverReachATool_returnAnErrorAndAreNotAudited(CapturedOutput output) throws Exception {
+        try (McpSyncClient client = connect(AUTH_TOKEN)) {
+            for (Object days : new Object[] {"abc", 2.7, 99999999999L}) {
+                McpSchema.CallToolResult result = client.callTool(
+                        new McpSchema.CallToolRequest("getForecast", Map.of("city", "Berlin", "days", days)));
+                assertThat(result.isError()).as("days=" + days).isTrue();
+            }
+            assertThatThrownBy(() -> client.callTool(new McpSchema.CallToolRequest("noSuchTool", Map.of())))
+                    .isInstanceOf(McpError.class);
+        }
+        assertThat(get("/weather/forecast/Berlin?days=abc", "Bearer " + AUTH_TOKEN).statusCode()).isEqualTo(400);
+        assertThat(get("/weather/forecast/Berlin?days=3", null).statusCode()).isEqualTo(401);
+
+        assertThat(UPSTREAM_REQUESTS).isEmpty();
+        assertThat(output.getAll()).doesNotContain("tool_call");
     }
 
     // ── HTTP layer: 401 without the token, 200 with it ─────────────────────────

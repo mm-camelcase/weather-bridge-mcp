@@ -17,7 +17,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Added
 - Optional bearer-token authentication for the MCP endpoints and the REST test endpoints (`MCP_AUTH_TOKEN`). The health check stays open. Without a token the server logs a warning at start-up.
 - In-memory rate limit per remote address, 60 requests a minute by default (`MCP_RATE_LIMIT_PER_MINUTE`), answering 429 with `Retry-After`.
-- Audit log line per tool call: tool, validated arguments, outcome, duration.
+- Audit log line for each call that reaches a tool: tool, validated arguments, outcome, duration.
 - Tests at the MCP level: the MCP Java SDK client lists and calls the tools over HTTP+SSE against a local stand-in for OpenWeatherMap.
 - "Security" section in the README with the controls and their limits.
 - Input validation: `city` must not be blank, is at most 100 characters and has no control characters. `days` is required over MCP and is 1 to 5. Failures are client errors.
