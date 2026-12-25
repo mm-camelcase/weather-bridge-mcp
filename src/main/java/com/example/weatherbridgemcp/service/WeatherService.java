@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 
 /**
@@ -216,6 +217,12 @@ public class WeatherService {
         } catch (ResourceAccessException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             log.warn("Upstream weather API could not be reached: {}", cause.getClass().getSimpleName());
+            throw new WeatherServiceException(
+                    "Weather API could not be reached (network error or timeout). Try again later.", e);
+        } catch (CancellationException e) {
+            // On a read timeout the JDK HTTP client can cancel the exchange and let this through
+            // without a ResourceAccessException around it.
+            log.warn("Upstream weather API call was cancelled before it finished");
             throw new WeatherServiceException(
                     "Weather API could not be reached (network error or timeout). Try again later.", e);
         } catch (RestClientException e) {

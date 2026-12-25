@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -125,6 +126,22 @@ class WeatherServiceTest {
     void upstreamIoError_isMappedToUpstreamError() {
         mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
                 .andRespond(withException(new IOException("Connection reset")));
+
+        assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
+                .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
+                    assertThat(e.isClientError()).isFalse();
+                    assertThat(e.getMessage()).contains("could not be reached").doesNotContain(API_KEY);
+                });
+    }
+
+    @Test
+    void cancelledUpstreamCall_isMappedToUpstreamError() {
+        // On a read timeout the JDK HTTP client can cancel the exchange and let a bare
+        // CancellationException through, without Spring's ResourceAccessException around it.
+        mockServer.expect(requestTo(BASE_URL + "/weather?q=London&appid=" + API_KEY + "&units=metric"))
+                .andRespond(request -> {
+                    throw new CancellationException("request timed out");
+                });
 
         assertThatThrownBy(() -> weatherService.getCurrentWeather("London"))
                 .isInstanceOfSatisfying(WeatherServiceException.class, e -> {
