@@ -126,13 +126,13 @@ See [`claude-config/README.md`](claude-config/README.md) for where Claude Code s
 ```bash
 cp .env.example .env
 # edit .env — set OPENWEATHERMAP_API_KEY=your_key_here
-export $(cat .env | xargs)
+set -a; . ./.env; set +a       # export every variable in .env
 ```
 
 Or set the property directly:
 
 ```bash
-mvn spring-boot:run -Dopenweathermap.api-key=your_key_here
+mvn spring-boot:run -Dspring-boot.run.arguments=--openweathermap.api-key=your_key_here
 ```
 
 Calls to OpenWeatherMap have a connect timeout of 2 seconds and a read timeout of 5 seconds. Change them with `openweathermap.connect-timeout` and `openweathermap.read-timeout` in `application.properties`. A call that times out, or an upstream 5xx response, is returned as an upstream error (502 on the REST test endpoints).
@@ -257,7 +257,8 @@ weather-bridge-mcp/
 ├── src/main/java/com/example/weatherbridgemcp/
 │   ├── WeatherBridgeMcpApplication.java   # Entry point + bean definitions
 │   ├── service/
-│   │   └── WeatherService.java            # @Tool methods + OpenWeatherMap client
+│   │   ├── WeatherService.java            # @Tool methods + OpenWeatherMap client
+│   │   └── PlainTextToolResultConverter.java  # Returns tool results as plain text
 │   ├── model/
 │   │   ├── WeatherData.java               # Current weather response model
 │   │   └── ForecastData.java              # Forecast response model
@@ -268,7 +269,8 @@ weather-bridge-mcp/
 │       └── GlobalExceptionHandler.java
 ├── src/main/resources/
 │   ├── application.properties             # Server + MCP + API configuration
-│   └── application-dev.properties         # Debug logging profile
+│   ├── application-dev.properties         # Debug logging profile
+│   └── logback-spring.xml                 # Log pattern, masks the API key
 ├── src/test/                              # Tests (MockRestServiceServer, no live API calls)
 ├── claude-config/                         # Client set-up notes (Claude Code, Claude Desktop)
 ├── Dockerfile                             # Multi-stage build
@@ -288,7 +290,7 @@ mvn test
 mvn clean package -DskipTests
 
 # Run with debug logging
-mvn spring-boot:run -Dspring.profiles.active=dev
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
 The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile keeps the HTTP client loggers at INFO, and the log pattern masks any `appid=` value, so the key is not written to the log. `DevProfileLoggingTest` checks this.
