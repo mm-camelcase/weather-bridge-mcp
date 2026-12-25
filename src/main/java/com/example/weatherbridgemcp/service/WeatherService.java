@@ -110,25 +110,29 @@ public class WeatherService {
      * MCP tool: returns a multi-day weather forecast for the given city.
      *
      * @param city city name, e.g. "Paris"
-     * @param days number of calendar days to forecast (1 to 5), starting today
+     * @param days number of calendar days to forecast (1 to 5), starting with the first
+     *             date that still has forecast slots, normally today in the city's local time
      * @return one line per calendar date with the minimum and maximum temperature
      */
     @Tool(resultConverter = PlainTextToolResultConverter.class, description = """
             Get a multi-day weather forecast for a city.
-            Provide the city name and the number of days (1 to 5). Day 1 is today.
+            Provide the city name and the number of days (1 to 5). Day 1 is the first
+            date that still has forecast slots. That is normally today in the city's
+            local time, but late in the evening it can be tomorrow.
             Returns one line per calendar date in the city's local time, with the
             minimum and maximum temperature (°C) across the 3-hour forecast slots
             for that date and the most common conditions.
-            The first date only covers the slots still to come today, so it can be
-            a partial day. The line says so when that happens.
+            The first date only covers the slots still to come, so it can be a
+            partial day. The line says so when that happens.
             Example cities: "Paris", "Berlin", "São Paulo".
             """)
     public String getForecast(
             @ToolParam(description = "City name, for example \"Paris\" or \"São Paulo\". "
                     + "A country code can follow a comma, for example \"Berlin,DE\". At most 100 characters.")
             String city,
-            @ToolParam(description = "Number of calendar days to return, from 1 to 5. Day 1 is today.")
-            int days) {
+            @ToolParam(description = "Number of calendar days to return, from 1 to 5. "
+                    + "Day 1 is the first date that still has forecast slots, normally today in the city's local time.")
+            Integer days) {
         ToolAuditLog.Call audit = auditLog.start("getForecast");
         try {
             String cityName = validateCity(city);
@@ -137,7 +141,7 @@ public class WeatherService {
             audit.arg("days", days);
             log.debug("Fetching {}-day forecast for: {}", days, cityName);
 
-            // The first date has between 1 and 8 slots left and every later date has 8,
+            // The first date with slots (normally today) has 1 to 8 of them and every later date has 8,
             // so days * 8 slots always cover the requested number of calendar dates.
             URI uri = upstreamUri("/forecast")
                     .queryParam("cnt", days * SLOTS_PER_DAY)
@@ -178,7 +182,12 @@ public class WeatherService {
         return trimmed;
     }
 
-    static void validateDays(int days) {
+    /** {@code days} is boxed so that a missing or null MCP argument gets a clear message, not a NullPointerException. */
+    static void validateDays(Integer days) {
+        if (days == null) {
+            throw WeatherServiceException.clientError("Forecast days is required and must be between "
+                    + MIN_FORECAST_DAYS + " and " + MAX_FORECAST_DAYS + ".");
+        }
         if (days < MIN_FORECAST_DAYS || days > MAX_FORECAST_DAYS) {
             throw WeatherServiceException.clientError("Forecast days must be between "
                     + MIN_FORECAST_DAYS + " and " + MAX_FORECAST_DAYS + ", received: " + days);
@@ -277,7 +286,7 @@ public class WeatherService {
 
         Map<LocalDate, List<Slot>> slotsByDate = new TreeMap<>();
         for (ForecastData.ForecastItem item : data.getList()) {
-            if (item == null || item.getMain() == null || item.getDt() <= 0) {
+            if (item == null || item.getMain() == null || item.getMain().getTemp() == null || item.getDt() <= 0) {
                 continue;
             }
             OffsetDateTime localTime = Instant.ofEpochSecond(item.getDt()).atOffset(offset);
@@ -301,10 +310,10 @@ public class WeatherService {
         slotsByDate.entrySet().stream().limit(days).forEach(entry -> {
             List<Slot> slots = entry.getValue();
             double min = slots.stream()
-                    .mapToDouble(slot -> Math.min(slot.main().getTemp(), slot.main().getTempMin()))
+                    .mapToDouble(slot -> Math.min(slot.main().getTemp(), orTemp(slot, slot.main().getTempMin())))
                     .min().orElseThrow();
             double max = slots.stream()
-                    .mapToDouble(slot -> Math.max(slot.main().getTemp(), slot.main().getTempMax()))
+                    .mapToDouble(slot -> Math.max(slot.main().getTemp(), orTemp(slot, slot.main().getTempMax())))
                     .max().orElseThrow();
 
             sb.append(String.format(Locale.ROOT, "  %s:  min %.1f°C / max %.1f°C, %s",
@@ -318,6 +327,11 @@ public class WeatherService {
 
         sb.append("\nMin and max are taken across the 3-hour forecast slots that fall on each date.\n");
         return sb.toString();
+    }
+
+    /** The slot's minimum or maximum, or its {@code temp} when the API response leaves that value out. */
+    private static double orTemp(Slot slot, Double value) {
+        return value != null ? value : slot.main().getTemp();
     }
 
     /** The city's UTC offset from the API response, or UTC when it is missing or out of range. */

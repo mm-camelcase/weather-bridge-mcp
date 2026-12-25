@@ -19,7 +19,7 @@ cp .env.example .env
 
 ```bash
 # Pick up the API key from the environment
-export $(cat .env | xargs)
+set -a; . ./.env; set +a
 
 mvn spring-boot:run
 ```

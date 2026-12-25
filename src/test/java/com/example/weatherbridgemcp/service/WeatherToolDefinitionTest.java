@@ -2,6 +2,7 @@ package com.example.weatherbridgemcp.service;
 
 import com.example.weatherbridgemcp.WeatherBridgeMcpApplication;
 import com.example.weatherbridgemcp.audit.ToolAuditLog;
+import com.example.weatherbridgemcp.exception.WeatherServiceException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -37,7 +39,9 @@ class WeatherToolDefinitionTest {
         assertThat(tools.get("getCurrentWeather").description()).contains("current weather");
         assertThat(tools.get("getForecast").description())
                 .contains("minimum and maximum temperature")
-                .contains("partial day");
+                .contains("first\ndate that still has forecast slots")
+                .contains("partial day")
+                .doesNotContain("Day 1 is today");
     }
 
     @Test
@@ -52,7 +56,7 @@ class WeatherToolDefinitionTest {
         JsonNode forecast = objectMapper.readTree(tools.get("getForecast").inputSchema());
         assertThat(forecast.at("/properties/city/description").asText()).contains("City name", "100 characters");
         assertThat(forecast.at("/properties/days/type").asText()).isEqualTo("integer");
-        assertThat(forecast.at("/properties/days/description").asText()).contains("from 1 to 5");
+        assertThat(forecast.at("/properties/days/description").asText()).contains("from 1 to 5", "first date that still has forecast slots");
         assertThat(requiredNames(forecast)).containsExactlyInAnyOrder("city", "days");
     }
 
@@ -74,6 +78,40 @@ class WeatherToolDefinitionTest {
         // The default converter would return "\"Current weather in London, GB:\\n  Conditions: ..." here.
         assertThat(result).startsWith("Current weather in London, GB:\n  Conditions:   Mist\n");
         assertThat(result).doesNotContain("\\n").doesNotContain("\"");
+    }
+
+    @Test
+    void missingOrNullDays_isAClearValidationErrorWithoutAnUpstreamCall() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
+        ToolCallback forecast = toolCallbacks(
+                new WeatherService(restTemplate, "unused", "https://example.invalid",
+                        new ToolAuditLog("unused"))).get("getForecast");
+
+        for (String arguments : List.of("{\"city\": \"Berlin\"}", "{\"city\": \"Berlin\", \"days\": null}")) {
+            assertThatThrownBy(() -> forecast.call(arguments))
+                    .hasMessage("Forecast days is required and must be between 1 and 5.")
+                    .hasCauseInstanceOf(WeatherServiceException.class);
+        }
+        upstream.verify(); // no request was made
+    }
+
+    @Test
+    void daysThatIsNotAWholeNumber_failsWithoutAnUpstreamCall() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
+        ToolCallback forecast = toolCallbacks(
+                new WeatherService(restTemplate, "unused", "https://example.invalid",
+                        new ToolAuditLog("unused"))).get("getForecast");
+
+        // Spring AI converts the argument before the tool method runs, so the message is Java's own.
+        assertThatThrownBy(() -> forecast.call("{\"city\": \"Berlin\", \"days\": 2.7}"))
+                .hasMessageContaining("Rounding necessary");
+        for (String days : List.of("99999999999", "\"abc\"")) {
+            assertThatThrownBy(() -> forecast.call("{\"city\": \"Berlin\", \"days\": " + days + "}"))
+                    .isInstanceOf(RuntimeException.class);
+        }
+        upstream.verify(); // no request was made
     }
 
     private Map<String, ToolDefinition> toolDefinitions() {

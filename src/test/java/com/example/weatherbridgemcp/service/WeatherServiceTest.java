@@ -318,6 +318,37 @@ class WeatherServiceTest {
     }
 
     @Test
+    void getForecast_missingTemperaturesAreNotReportedAsZero() {
+        // Slot 1 has no temp_min, slot 2 has no temp_max, slot 3 has no temp and is skipped.
+        expectForecast("Oslo", 1, """
+                {
+                  "list": [
+                    {"dt": 1686355200, "main": {"temp": 10.0, "temp_max": 11.0}, "weather": [{"description": "mist"}]},
+                    {"dt": 1686366000, "main": {"temp": 12.0, "temp_min": 9.0}, "weather": [{"description": "mist"}]},
+                    {"dt": 1686376800, "main": {"humidity": 60}, "weather": [{"description": "mist"}]}
+                  ],
+                  "city": {"name": "Oslo", "country": "NO", "timezone": 0}
+                }
+                """);
+
+        String result = weatherService.getForecast("Oslo", 1);
+
+        assertThat(result).contains("2023-06-10:  min 9.0°C / max 12.0°C, Mist (partial day: 2 of 8 slots");
+    }
+
+    @Test
+    void getForecast_noTemperaturesAtAll_isAnUpstreamError() {
+        expectForecast("Oslo", 1, """
+                {"list": [{"dt": 1686355200, "main": {"humidity": 60}}], "city": {"name": "Oslo", "timezone": 0}}
+                """);
+
+        assertThatThrownBy(() -> weatherService.getForecast("Oslo", 1))
+                .isInstanceOfSatisfying(WeatherServiceException.class,
+                        e -> assertThat(e.isClientError()).isFalse())
+                .hasMessageContaining("No usable forecast slots");
+    }
+
+    @Test
     void getForecast_groupsSlotsByDateInTheCitysLocalTime() {
         // Tokyo is UTC+9. The first slot is 09:00 UTC, which is 18:00 local on 2023-06-10.
         // The third slot is 15:00 UTC on the 10th, which is 00:00 local on the 11th: it must

@@ -71,7 +71,7 @@ graph TB
 | Tool | Description | Parameters |
 |------|-------------|------------|
 | `getCurrentWeather` | Current conditions for a city | `city`, for example `"London"` or `"Paris,FR"` |
-| `getForecast` | Minimum and maximum temperature per calendar date | `city`, `days` (1 to 5, day 1 is today) |
+| `getForecast` | Minimum and maximum temperature per calendar date | `city`, `days` (1 to 5, day 1 is the first date that still has forecast slots, normally today) |
 
 Both tools return a human-readable summary that the AI model uses to compose its response.
 
@@ -79,13 +79,15 @@ How `getForecast` builds its answer:
 
 - OpenWeatherMap returns the forecast as 3-hour slots. The server groups the slots by calendar date, using the city's UTC offset from the API response. If the response has no offset, it groups in UTC.
 - For each date it reports the lowest and highest temperature across that date's slots, and the conditions that appear in most slots.
-- The first date is today and only covers the slots still to come, so it can be a partial day. The line says how many slots it covers.
+- The forecast starts with the first date that still has forecast slots. That is normally today in the city's local time. Once the last slot of the day has passed, it is tomorrow.
+- The first date only covers the slots still to come, so it can be a partial day. The line says how many slots it covers.
 
 Input rules, for both tools:
 
 - `city` must not be blank, is trimmed, can be at most 100 characters and must not contain control characters.
-- `days` must be between 1 and 5.
-- A broken rule returns a clear error to the client and no request is sent to OpenWeatherMap. Over the REST test endpoints the status is 400.
+- `days` is required and must be between 1 and 5. The REST test endpoint uses 3 when it is left out.
+- A broken rule returns an error that names the rule, and no request is sent to OpenWeatherMap. Over the REST test endpoints the status is 400.
+- A `days` value that cannot be read as a whole number, such as `2.7`, `"abc"` or `99999999999`, fails before these checks. The client still gets an error and no request is sent, but over MCP the text is Java's own conversion message, for example `Rounding necessary`.
 
 ---
 
@@ -127,13 +129,13 @@ See [`claude-config/README.md`](claude-config/README.md) for where Claude Code s
 ```bash
 cp .env.example .env
 # edit .env — set OPENWEATHERMAP_API_KEY=your_key_here
-export $(cat .env | xargs)
+set -a; . ./.env; set +a       # export every variable in .env
 ```
 
 Or set the property directly:
 
 ```bash
-mvn spring-boot:run -Dopenweathermap.api-key=your_key_here
+mvn spring-boot:run -Dspring-boot.run.arguments=--openweathermap.api-key=your_key_here
 ```
 
 Calls to OpenWeatherMap have a connect timeout of 2 seconds and a read timeout of 5 seconds. Change them with `openweathermap.connect-timeout` and `openweathermap.read-timeout` in `application.properties`. A call that times out, or an upstream 5xx response, is returned as an upstream error (502 on the REST test endpoints).
@@ -260,7 +262,8 @@ weather-bridge-mcp/
 ├── src/main/java/com/example/weatherbridgemcp/
 │   ├── WeatherBridgeMcpApplication.java   # Entry point + bean definitions
 │   ├── service/
-│   │   └── WeatherService.java            # @Tool methods + OpenWeatherMap client
+│   │   ├── WeatherService.java            # @Tool methods + OpenWeatherMap client
+│   │   └── PlainTextToolResultConverter.java  # Returns tool results as plain text
 │   ├── model/
 │   │   ├── WeatherData.java               # Current weather response model
 │   │   └── ForecastData.java              # Forecast response model
@@ -277,7 +280,8 @@ weather-bridge-mcp/
 │       └── GlobalExceptionHandler.java
 ├── src/main/resources/
 │   ├── application.properties             # Server + MCP + API configuration
-│   └── application-dev.properties         # Debug logging profile
+│   ├── application-dev.properties         # Debug logging profile
+│   └── logback-spring.xml                 # Log pattern, masks the API key
 ├── src/test/                              # Tests (MockRestServiceServer, no live API calls)
 ├── claude-config/                         # Client set-up notes (Claude Code, Claude Desktop)
 ├── Dockerfile                             # Multi-stage build
@@ -297,7 +301,7 @@ mvn test
 mvn clean package -DskipTests
 
 # Run with debug logging
-mvn spring-boot:run -Dspring.profiles.active=dev
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
 The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile keeps the HTTP client loggers at INFO, and the log pattern masks any `appid=` value, so the key is not written to the log. `DevProfileLoggingTest` checks this.
@@ -370,19 +374,6 @@ tool_call tool=getForecast args={city="Berlin"} outcome=client_error duration_ms
 - **No `Origin` header check.** The MCP specification asks HTTP servers to validate `Origin` to stop DNS rebinding from a web page. This server does not. With a token set, such a page would also need the token.
 - **Deprecated transport.** The server speaks HTTP+SSE only. The MCP specification deprecated that transport in revision 2025-03-26 and replaced it with Streamable HTTP. Moving to Streamable HTTP needs a newer Spring AI than the 1.0.3 used here. That is not done.
 - **Tested by this repository's own tests only.** `McpEndpointIntegrationTest` and `RateLimitIntegrationTest` cover the 401, 200 and 429 paths and a full MCP tool call. Nobody outside the project has reviewed or attacked it.
-
----
-
-## How this was built
-
-Most of this code was written by a coding agent. The Git history shows it, and this section says what the history does and does not show.
-
-- **3 May 2025.** The owner created the repository with a README that described the plan, and a diagram. There was no code.
-- **9 April 2026.** Claude, a coding agent, wrote the implementation: the server, the tests, CI, the Docker files and the docs. The commits are authored as `Claude`. The owner opened [PR #3](https://github.com/mm-camelcase/weather-bridge-mcp/pull/3) and merged it. The first CI run on that pull request failed with a compile error, and the agent fixed it in a second commit before the merge.
-- **9 April 2026.** [PR #4](https://github.com/mm-camelcase/weather-bridge-mcp/pull/4) fixed six items from a code review done after that merge. The agent wrote the fixes and the owner merged them. The review itself is recorded only in the description of that pull request. Neither pull request has review comments on GitHub.
-- **December 2026.** A written review of the repository found that the forecast tool reported wrong minimum and maximum values, that the city was not encoded in the upstream URL, that there were no timeouts, and that the client set-up notes were out of date. [PR #7](https://github.com/mm-camelcase/weather-bridge-mcp/pull/7) fixes those. The same review found that the server had no authentication, no rate limit and no test at the MCP level. [PR #8](https://github.com/mm-camelcase/weather-bridge-mcp/pull/8) adds the controls described under [Security](#security). A coding agent wrote both from the review notes.
-
-Every merge to `main` was made by the owner.
 
 ---
 
