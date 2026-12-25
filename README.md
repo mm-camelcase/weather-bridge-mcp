@@ -99,7 +99,7 @@ Input rules, for both tools:
 git clone https://github.com/mm-camelcase/weather-bridge-mcp.git
 cd weather-bridge-mcp
 cp .env.example .env           # add your OPENWEATHERMAP_API_KEY
-docker-compose up
+docker-compose up --build
 ```
 
 **Connect Claude Code:**
@@ -109,6 +109,8 @@ claude mcp add --transport sse weather-bridge http://localhost:8080/sse
 ```
 
 Then ask: *"What's the weather in New York?"*
+
+Out of the box the server has no authentication and Docker Compose publishes it on `127.0.0.1` only. To require a token, see [Security](#security).
 
 See [`claude-config/README.md`](claude-config/README.md) for where Claude Code stores this, how to check the connection, and what applies to Claude Desktop.
 
@@ -157,6 +159,8 @@ Manual tool testing (no MCP client needed):
 curl "http://localhost:8080/weather/current/London"
 curl "http://localhost:8080/weather/forecast/Paris?days=3"
 ```
+
+If `MCP_AUTH_TOKEN` is set, add `-H "Authorization: Bearer $MCP_AUTH_TOKEN"` to these two calls. The health check needs no token.
 
 ---
 
@@ -265,6 +269,13 @@ weather-bridge-mcp/
 │   │   └── ForecastData.java              # Forecast response model
 │   ├── controller/
 │   │   └── WeatherController.java         # REST endpoints for manual testing
+│   ├── security/
+│   │   ├── BearerTokenAuthFilter.java     # Optional bearer token (MCP_AUTH_TOKEN)
+│   │   ├── RateLimitFilter.java           # 429 above the per-client limit
+│   │   ├── ClientRateLimiter.java         # In-memory token bucket
+│   │   └── OpenPaths.java                 # The health check, open to everyone
+│   ├── audit/
+│   │   └── ToolAuditLog.java              # One log line per call that reaches a tool
 │   └── exception/
 │       ├── WeatherServiceException.java
 │       └── GlobalExceptionHandler.java
@@ -272,7 +283,7 @@ weather-bridge-mcp/
 │   ├── application.properties             # Server + MCP + API configuration
 │   ├── application-dev.properties         # Debug logging profile
 │   └── logback-spring.xml                 # Log pattern, masks the API key
-├── src/test/                              # Tests (MockRestServiceServer, no live API calls)
+├── src/test/                              # Tests (mocked or local upstream, no live API calls)
 ├── claude-config/                         # Client set-up notes (Claude Code, Claude Desktop)
 ├── Dockerfile                             # Multi-stage build
 ├── docker-compose.yml
@@ -284,7 +295,7 @@ weather-bridge-mcp/
 ## Development
 
 ```bash
-# Run tests (no API key needed — uses MockRestServiceServer)
+# Run tests (no API key needed: the upstream is a mock or a local server)
 mvn test
 
 # Build a fat JAR
@@ -303,6 +314,68 @@ The OpenWeatherMap key is sent in the request URL as `appid`. The `dev` profile 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `OPENWEATHERMAP_API_KEY` | Yes | API key from [openweathermap.org](https://openweathermap.org/api) |
+| `MCP_AUTH_TOKEN` | No | Shared bearer token. When set, requests need `Authorization: Bearer <token>`. See [Security](#security). |
+| `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute allowed per remote address. Default `60`, also when it is set but empty. `0` turns the limit off. |
+
+---
+
+## Security
+
+The server spends its owner's OpenWeatherMap API key for whoever calls it. The controls below limit who can do that and leave a record. They are small, and the limits are listed after them.
+
+```mermaid
+graph LR
+    C["MCP client"] --> RL["Rate limit\nper remote address"]
+    RL -->|"over the limit: 429"| X1(["rejected"])
+    RL --> AU["Bearer token\nif MCP_AUTH_TOKEN is set"]
+    AU -->|"missing or wrong: 401"| X2(["rejected"])
+    AU --> T["Tool call\nvalidate input, audit line"]
+    T -->|"encoded URL, timeouts"| OWM[("OpenWeatherMap")]
+```
+
+### Controls
+
+| Control | What it does | Default |
+|---------|--------------|---------|
+| Bearer token | When `MCP_AUTH_TOKEN` is set, every request except a `GET` or `HEAD` of `/weather/health` must carry `Authorization: Bearer <token>`. That covers the MCP endpoints (`/sse`, `/mcp/message`) and the REST test endpoints. Without it the answer is 401. The comparison is constant-time. | Off. The server logs a warning at start-up when it runs without a token. |
+| Rate limit | A token bucket per remote address. A client can use its whole budget in one burst, and the budget refills evenly over a minute, so a new client can make up to about twice the limit in its first minute. Above the limit the answer is 429 with a `Retry-After` header. It runs before the token check, so requests with a wrong token count as well. The health check is not limited. | 60 requests a minute. Set `MCP_RATE_LIMIT_PER_MINUTE` to change it, `0` turns it off. |
+| Audit log | One INFO line for each call that reaches a tool, over MCP or the REST test endpoints: the tool name, the arguments that passed validation, the outcome and the duration. A call with a missing or out-of-range argument is included. The limits below list the calls that leave no line. | On. |
+| Localhost binding | `docker-compose.yml` publishes the port on `127.0.0.1` only. | On, for Docker Compose only. |
+| Input validation | `city` and `days` are checked before any upstream call, and the city is percent-encoded in the upstream URL. | On. |
+| Upstream timeouts | Connect 2 seconds, read 5 seconds. | On. |
+| API key handling | The key is read from the environment. The query string of the request URL, which carries the key, is never put in an error message or a log line. Audit lines have the key removed, and the log pattern masks any `appid=` value. | On. |
+
+Run with a token:
+
+```bash
+export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+docker-compose up --build        # or: mvn spring-boot:run
+
+claude mcp add --transport sse weather-bridge http://localhost:8080/sse \
+  --header "Authorization: Bearer $MCP_AUTH_TOKEN"
+```
+
+An audit line looks like this:
+
+```
+tool_call tool=getForecast args={city="Berlin", days=3} outcome=ok duration_ms=142
+tool_call tool=getForecast args={city="Berlin"} outcome=client_error duration_ms=0 reason="Forecast days must be between 1 and 5, received: 9"
+```
+
+`outcome` is one of `ok`, `client_error`, `upstream_error` or `error`.
+
+### Limits
+
+- **One shared token.** There are no users, roles, scopes or expiry. Anyone who has the token has full access, and changing it needs a restart. It is not the OAuth-based authorisation that the MCP specification describes for HTTP transports.
+- **No TLS.** The server speaks plain HTTP. Off localhost, the token and the data travel in clear text unless a reverse proxy adds TLS in front.
+- **Off by default.** Without `MCP_AUTH_TOKEN` there is no authentication at all, only the start-up warning.
+- **Localhost binding is Docker Compose only.** Started with Maven or `java -jar`, the server listens on all network interfaces. Set `SERVER_ADDRESS=127.0.0.1` to change that.
+- **The rate limiter is in memory.** Its state is lost on restart and is not shared between instances. It counts per remote address, so callers behind the same proxy or NAT share one budget. Forwarding headers such as `X-Forwarded-For` are ignored, because a caller can set them to anything. `application.properties` sets `server.forward-headers-strategy=none` for this, since Spring Boot trusts those headers by default on Kubernetes and some other platforms. It tracks at most 10,000 addresses at a time. Beyond that a new address replaces the one that has been quiet the longest, which starts with a full budget if it comes back. A caller with many addresses gets a budget for each of them. It limits requests to this server, not calls to OpenWeatherMap as such.
+- **Some rejected calls are not audited.** There is no audit line for a request answered with 401 or 429, for an unknown tool name, or for a `days` value that cannot be read as a whole number, such as `"abc"` or `2.7`. None of these reach OpenWeatherMap.
+- **The audit log is an ordinary log line.** It goes to standard output with the rest of the application log. It is not tamper-evident and is not shipped anywhere. It does not say who called: every caller shares one token, and the line carries no client address.
+- **No `Origin` header check.** The MCP specification asks HTTP servers to validate `Origin` to stop DNS rebinding from a web page. This server does not. With a token set, such a page would also need the token.
+- **Deprecated transport.** The server speaks HTTP+SSE only. The MCP specification deprecated that transport in revision 2025-03-26 and replaced it with Streamable HTTP. Moving to Streamable HTTP needs a newer Spring AI than the 1.0.3 used here. That is not done.
+- **Tested by this repository's own tests only.** `McpEndpointIntegrationTest` and `RateLimitIntegrationTest` cover the 401, 200 and 429 paths and a full MCP tool call. Nobody outside the project has reviewed or attacked it.
 
 ---
 

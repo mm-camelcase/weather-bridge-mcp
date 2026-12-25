@@ -1,6 +1,6 @@
 # Connecting an MCP client to Weather Bridge MCP
 
-Start the server first (`mvn spring-boot:run` or `docker-compose up`). It listens on `http://localhost:8080` and speaks the MCP HTTP+SSE transport at `/sse`.
+Start the server first (`mvn spring-boot:run` or `docker-compose up --build`). It listens on `http://localhost:8080` and speaks the MCP HTTP+SSE transport at `/sse`.
 
 The steps below follow the official docs as they read in December 2026. They were not run against a live client for this repository:
 
@@ -14,6 +14,13 @@ Add the server:
 
 ```bash
 claude mcp add --transport sse weather-bridge http://localhost:8080/sse
+```
+
+If the server runs with `MCP_AUTH_TOKEN` set, pass the token as a header:
+
+```bash
+claude mcp add --transport sse weather-bridge http://localhost:8080/sse \
+  --header "Authorization: Bearer $MCP_AUTH_TOKEN"
 ```
 
 Check it:

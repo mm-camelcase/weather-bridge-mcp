@@ -15,12 +15,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Version 1.0.0 was dated 2025-05-03 in this file. The code first landed on 2026-04-09.
 
 ### Added
+- Optional bearer-token authentication for the MCP endpoints and the REST test endpoints (`MCP_AUTH_TOKEN`). The health check stays open. Without a token the server logs a warning at start-up.
+- In-memory rate limit per remote address, 60 requests a minute by default (`MCP_RATE_LIMIT_PER_MINUTE`), answering 429 with `Retry-After`.
+- Audit log line for each call that reaches a tool: tool, validated arguments, outcome, duration.
+- Tests at the MCP level: the MCP Java SDK client lists and calls the tools over HTTP+SSE against a local stand-in for OpenWeatherMap.
+- "Security" section in the README with the controls and their limits.
 - Input validation: `city` must not be blank, is at most 100 characters and has no control characters. `days` is required over MCP and is 1 to 5. Failures are client errors.
 - Connect and read timeouts for calls to OpenWeatherMap (`openweathermap.connect-timeout`, `openweathermap.read-timeout`).
 - `@ToolParam` descriptions on the tool parameters.
 - Tests for all of the above, including forecast fixtures with several slots per day.
 
 ### Changed
+- `docker-compose.yml` publishes the port on `127.0.0.1` only.
+- CI runs on every pull request, including one stacked on another branch.
 - Client set-up notes now give steps for Claude Code, with the documented config file locations. The Claude Desktop JSON example was removed because the official guide does not document that entry. The Linux path for the Claude Desktop config file was corrected.
 - The README examples show the text the tools return.
 

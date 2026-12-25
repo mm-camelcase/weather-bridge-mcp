@@ -1,6 +1,7 @@
 package com.example.weatherbridgemcp.service;
 
 import com.example.weatherbridgemcp.WeatherBridgeMcpApplication;
+import com.example.weatherbridgemcp.audit.ToolAuditLog;
 import com.example.weatherbridgemcp.exception.WeatherServiceException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -69,7 +70,8 @@ class WeatherToolDefinitionTest {
                          "main": {"temp": 15.0, "feels_like": 13.5, "temp_min": 12.0, "temp_max": 17.0,
                                   "humidity": 80, "pressure": 1012}}
                         """, MediaType.APPLICATION_JSON));
-        WeatherService service = new WeatherService(restTemplate, "unused", "https://example.invalid");
+        WeatherService service = new WeatherService(
+                restTemplate, "unused", "https://example.invalid", new ToolAuditLog("unused"));
 
         String result = toolCallbacks(service).get("getCurrentWeather").call("{\"city\": \"London\"}");
 
@@ -83,7 +85,8 @@ class WeatherToolDefinitionTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
         ToolCallback forecast = toolCallbacks(
-                new WeatherService(restTemplate, "unused", "https://example.invalid")).get("getForecast");
+                new WeatherService(restTemplate, "unused", "https://example.invalid",
+                        new ToolAuditLog("unused"))).get("getForecast");
 
         for (String arguments : List.of("{\"city\": \"Berlin\"}", "{\"city\": \"Berlin\", \"days\": null}")) {
             assertThatThrownBy(() -> forecast.call(arguments))
@@ -98,7 +101,8 @@ class WeatherToolDefinitionTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
         ToolCallback forecast = toolCallbacks(
-                new WeatherService(restTemplate, "unused", "https://example.invalid")).get("getForecast");
+                new WeatherService(restTemplate, "unused", "https://example.invalid",
+                        new ToolAuditLog("unused"))).get("getForecast");
 
         // Spring AI converts the argument before the tool method runs, so the message is Java's own.
         assertThatThrownBy(() -> forecast.call("{\"city\": \"Berlin\", \"days\": 2.7}"))
@@ -111,7 +115,8 @@ class WeatherToolDefinitionTest {
     }
 
     private Map<String, ToolDefinition> toolDefinitions() {
-        WeatherService service = new WeatherService(new RestTemplate(), "unused", "https://example.invalid");
+        WeatherService service = new WeatherService(
+                new RestTemplate(), "unused", "https://example.invalid", new ToolAuditLog("unused"));
         Map<String, ToolDefinition> byName = new HashMap<>();
         toolCallbacks(service).forEach((name, callback) -> byName.put(name, callback.getToolDefinition()));
         return byName;
