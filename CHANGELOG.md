@@ -34,6 +34,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - CI pins each action to a commit and gives the workflow token read access only.
 - Client set-up notes now give steps for Claude Code, with the documented config file locations. The Claude Desktop JSON example was removed because the official guide does not document that entry. The Linux path for the Claude Desktop config file was corrected.
 - The README examples show the text the tools return.
+- README reshaped: one fact table at the top, an overview picture, one architecture diagram in place of three, and `Limits` as its own section. No change in behaviour.
 
 ## [1.0.0] - 2026-04-09
 
