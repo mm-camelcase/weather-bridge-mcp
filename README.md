@@ -187,7 +187,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `OPENWEATHERMAP_API_KEY` | Yes | API key from [openweathermap.org](https://openweathermap.org/api) |
 | `MCP_AUTH_TOKEN` | No | Shared bearer token. When set, requests need `Authorization: Bearer <token>`. |
-| `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute per remote address. Default `60`. `0` turns the limit off. |
+| `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute allowed per remote address. Default `60`, also when it is set but empty. `0` turns the limit off. |
 
 Calls to OpenWeatherMap have a connect timeout of 2 seconds and a read timeout of 5 seconds. Change them with `openweathermap.connect-timeout` and `openweathermap.read-timeout` in `application.properties`. A call that times out, or an upstream 5xx response, is returned as an upstream error (502 on the REST test endpoints).
 
