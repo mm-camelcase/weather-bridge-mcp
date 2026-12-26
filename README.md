@@ -1,18 +1,25 @@
-# Weather Bridge MCP
+<h1 align="center">Weather Bridge MCP</h1>
 
-An MCP server in Java 21 and Spring AI that gives AI agents two live weather tools: current conditions and a forecast of up to five days. The data comes from [OpenWeatherMap](https://openweathermap.org/api).
+<p align="center">
+  <strong>Live weather tools for AI agents.</strong><br>
+  An MCP server in Java 21 and Spring AI: current conditions and a forecast of up to five days.
+</p>
 
-| | |
-| --- | --- |
-| **Status** | Working demo. Runs on your machine. |
-| **Stack** | Java 21, Spring Boot 3.4, Spring AI 1.0, Docker |
-| **Run it** | `docker-compose up --build`, then [connect an agent](#run-it) |
-| **Check it** | `make check` [![CI](https://github.com/mm-camelcase/weather-bridge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/mm-camelcase/weather-bridge-mcp/actions/workflows/ci.yml) |
-| **For agents** | [`AGENTS.md`](AGENTS.md) |
-| **Licence** | [MIT](LICENSE) |
+<p align="center">
+  <a href="https://github.com/mm-camelcase/weather-bridge-mcp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mm-camelcase/weather-bridge-mcp/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Java" src="https://img.shields.io/badge/Java-orange?logo=openjdk&logoColor=white">
+  <img alt="Spring Boot" src="https://img.shields.io/badge/Spring_Boot-6DB33F?logo=springboot&logoColor=white">
+  <img alt="Spring AI" src="https://img.shields.io/badge/Spring_AI-6DB33F?logo=spring&logoColor=white">
+</p>
 
-> [!NOTE]
-> It speaks the HTTP+SSE transport only, which the MCP specification has deprecated. See [Limits](#limits).
+<p align="center">
+  <a href="#run-it">Run it</a> ·
+  <a href="#tools">Tools</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#security">Security</a> ·
+  <a href="#limits">Limits</a> ·
+  <a href="AGENTS.md">For agents</a>
+</p>
 
 <p align="center">
   <picture>
@@ -20,6 +27,10 @@ An MCP server in Java 21 and Spring AI that gives AI agents two live weather too
     <img src="docs/readme/overview-light.svg" width="560" alt="Diagram that shows how it works. An agent, Claude Code or another MCP client, calls the server over HTTP+SSE. Inside the server a request passes a rate limit per remote address, then a bearer token check that is off by default, then reaches one of two tools, getCurrentWeather or getForecast. Each tool call writes one audit log line. The server calls the OpenWeatherMap REST API over HTTPS.">
   </picture>
 </p>
+
+**Status:** working demo. It runs on your machine. It speaks the HTTP+SSE transport only, which the MCP specification has deprecated. See [Limits](#limits).
+
+**Stack:** Java 21, Spring Boot 3.4, Spring AI 1.0, Docker. The data comes from [OpenWeatherMap](https://openweathermap.org/api).
 
 Ask an agent "What's the weather in Tokyo?" and it calls `getCurrentWeather("Tokyo")`:
 
