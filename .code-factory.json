@@ -1,0 +1,9 @@
+{
+  "tiers": {
+    "low": ["src/test/**", "README.md", "CHANGELOG.md", "CONTRIBUTING.md"]
+  },
+  "checks": {
+    "java": "21",
+    "run": "OPENWEATHERMAP_API_KEY=test-key make check"
+  }
+}
