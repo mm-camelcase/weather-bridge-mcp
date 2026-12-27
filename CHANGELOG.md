@@ -20,6 +20,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Audit log line for each call that reaches a tool: tool, validated arguments, outcome, duration.
 - Tests at the MCP level: the MCP Java SDK client lists and calls the tools over HTTP+SSE against a local stand-in for OpenWeatherMap.
 - "Security" section in the README with the controls and their limits.
+- Rule on `main`: a change needs a pull request and a passing `Build & Test` check before it can merge. `docs/SECURITY.md` says what the rule does not cover.
 - Input validation: `city` must not be blank, is at most 100 characters and has no control characters. `days` is required over MCP and is 1 to 5. Failures are client errors.
 - Connect and read timeouts for calls to OpenWeatherMap (`openweathermap.connect-timeout`, `openweathermap.read-timeout`).
 - `@ToolParam` descriptions on the tool parameters.
