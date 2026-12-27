@@ -44,6 +44,6 @@ One page. It tells an agent and a reviewer what matters in this repo. The Securi
 - The key travels in the request URL, because that is how this OpenWeatherMap API takes it. It can show up in logs on the far side of this server.
 - An audit line does not say who called. Requests answered with 401 or 429 leave no line.
 - No Dependabot update config, dependency lock or checksum check in this repo, and no CI step that fails on a known vulnerability. Maven takes versions from the Spring Boot parent and the Spring AI BOM. The Docker base images are tags, not digests.
-- As of December 2026, `main` has no branch rule. Only review stops a direct push, or a merge with a failing check.
+- Since 27 December 2026 a rule on `main` needs a pull request and a passing `Build & Test` check, for the owner too. It asks for no approving review, so the owner can merge their own pull request once the check passes, and the owner can change or remove the rule. A pull request that edits the CI workflow runs its own version of the check.
 - The layering test checks which packages use which, and file length. It does not check what the code does.
 - No issue is open for these gaps yet.
