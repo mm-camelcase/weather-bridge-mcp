@@ -27,6 +27,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `make check`: one command for a clean build and every test. CI runs the same command.
 - `ArchitectureTest`: ArchUnit rules for which package may use which, no package cycles, and a 400-line limit for files under `src/main/java`. ArchUnit 1.5.1 is a new test dependency.
 - `AGENTS.md` and `CLAUDE.md` for coding agents, a threat model in `docs/SECURITY.md`, and a pull request template.
+- The [code-factory](https://github.com/mm-camelcase/code-factory) pipeline can be started on an issue here. `.github/workflows/factory.yml` calls it at a pinned commit when the repo owner puts the `factory` label on an issue. `.code-factory.json` holds the check command and the low-risk paths: tests and three documentation files. Any other change goes to a person. Practice mode: the pipeline labels a change and a person merges it.
 
 ### Changed
 - `docker-compose.yml` publishes the port on `127.0.0.1` only.

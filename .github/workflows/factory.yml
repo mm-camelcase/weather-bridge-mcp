@@ -1,0 +1,34 @@
+# Calls the code-factory pipeline for one issue.
+# The repo owner starts a run by putting the "factory" label on an issue.
+# Nobody else can start one: the job is skipped unless the owner added the label.
+# Practice mode: the pipeline labels the change it made. A person reads it and merges it.
+name: factory
+
+on:
+  issues:
+    types: [labeled]
+
+# The workflow itself gets no access. The one job below asks for what the pipeline needs.
+permissions: {}
+
+# One run at a time for an issue. A second label waits for the first run to end.
+concurrency:
+  group: factory-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  factory:
+    if: ${{ github.event.label.name == 'factory' && github.event.sender.login == github.repository_owner }}
+    # The pipeline opens a branch and a pull request, and labels and comments on the issue.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    # Pinned to one commit of the pipeline. Moving the pin is a change to this file.
+    uses: mm-camelcase/code-factory/.github/workflows/factory.yml@bd7b69a9cfd5a81fd62b34817e4f7fadb2e692ea # main on 2026-12-26
+    with:
+      issue_number: ${{ github.event.issue.number }}
+    # This repo's own keys. The first pays for the model that writes the change, the second for the one that reviews it.
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
