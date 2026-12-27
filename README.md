@@ -198,6 +198,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `OPENWEATHERMAP_API_KEY` | Yes | API key from [openweathermap.org](https://openweathermap.org/api) |
 | `MCP_AUTH_TOKEN` | No | Shared bearer token. When set, requests need `Authorization: Bearer <token>`. |
+| `MCP_ALLOWED_ORIGINS` | No | Comma-separated browser origins accepted besides localhost, for example `https://app.example.com`. Empty by default. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | No | Requests per minute allowed per remote address. Default `60`, also when it is set but empty. `0` turns the limit off. |
 
 Calls to OpenWeatherMap have a connect timeout of 2 seconds and a read timeout of 5 seconds. Change them with `openweathermap.connect-timeout` and `openweathermap.read-timeout` in `application.properties`. A call that times out, or an upstream 5xx response, is returned as an upstream error (502 on the REST test endpoints).
@@ -208,6 +209,7 @@ The server spends its owner's OpenWeatherMap API key for whoever calls it. The c
 
 | Control | Default |
 | --- | --- |
+| Origin check | On |
 | Bearer token | Off |
 | Rate limit | 60 requests a minute |
 | Audit log | On |
@@ -219,6 +221,7 @@ The server spends its owner's OpenWeatherMap API key for whoever calls it. The c
 <details>
 <summary><strong>What each control does</strong></summary>
 
+- **Origin check. On.** Stops DNS rebinding from a web page. A request without an `Origin` header passes. Otherwise the origin must be an `http` or `https` origin on `localhost`, `127.0.0.1` or `[::1]` (any port), or match an entry in `MCP_ALLOWED_ORIGINS` (comma-separated, same scheme, host and port, letter case ignored). Anything else, including `Origin: null`, gets 403. It runs before the rate limit and the token check. The health check is not checked.
 - **Bearer token. Off by default.** When `MCP_AUTH_TOKEN` is set, every request except a `GET` or `HEAD` of `/weather/health` must carry `Authorization: Bearer <token>`. That covers the MCP endpoints (`/sse`, `/mcp/message`) and the REST test endpoints. Without it the answer is 401. The comparison is constant-time. The server logs a warning at start-up when it runs without a token.
 - **Rate limit. 60 requests a minute by default.** A token bucket per remote address. A client can use its whole budget in one burst, and the budget refills evenly over a minute, so a new client can make up to about twice the limit in its first minute. Above the limit the answer is 429 with a `Retry-After` header. It runs before the token check, so requests with a wrong token count as well. The health check is not limited.
 - **Audit log. On.** One INFO line for each call that reaches a tool, over MCP or the REST test endpoints: the tool name, the arguments that passed validation, the outcome and the duration. A call with a missing or out-of-range argument is included.
@@ -257,7 +260,7 @@ tool_call tool=getForecast args={city="Berlin"} outcome=client_error duration_ms
 - **The rate limiter is in memory.** Its state is lost on restart and is not shared between instances. It counts per remote address, so callers behind the same proxy or NAT share one budget. Forwarding headers such as `X-Forwarded-For` are ignored, because a caller can set them to anything. `application.properties` sets `server.forward-headers-strategy=none` for this, since Spring Boot trusts those headers by default on Kubernetes and some other platforms. It tracks at most 10,000 addresses at a time. Beyond that a new address replaces the one that has been quiet the longest, which starts with a full budget if it comes back. A caller with many addresses gets a budget for each of them. It limits requests to this server, not calls to OpenWeatherMap as such.
 - **Some rejected calls are not audited.** There is no audit line for a request answered with 401 or 429, for an unknown tool name, or for a `days` value that cannot be read as a whole number, such as `"abc"` or `2.7`. None of these reach OpenWeatherMap.
 - **The audit log is an ordinary log line.** It goes to standard output with the rest of the application log. It is not tamper-evident and is not shipped anywhere. It does not say who called: every caller shares one token, and the line carries no client address.
-- **No `Origin` header check.** The MCP specification asks HTTP servers to validate `Origin` to stop DNS rebinding from a web page. This server does not. With a token set, such a page would also need the token.
+- **The `Origin` check is not authentication.** A request without an `Origin` header passes, because command-line clients send none, and so does any non-browser caller. A browser also leaves the header off a plain `GET` from a page on the same origin. The check does not replace the token.
 - **Deprecated transport.** The server speaks HTTP+SSE only. The MCP specification deprecated that transport in revision 2025-03-26 and replaced it with Streamable HTTP. Moving to Streamable HTTP needs a newer Spring AI than the 1.0.3 used here. That is not done.
 - **Tested by this repository's own tests only.** `McpEndpointIntegrationTest` and `RateLimitIntegrationTest` cover the 401, 200 and 429 paths and a full MCP tool call. Nobody outside the project has reviewed or attacked it.
 

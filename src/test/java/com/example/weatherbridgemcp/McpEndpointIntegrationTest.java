@@ -235,6 +235,18 @@ class McpEndpointIntegrationTest {
         assertThat(get("/weather/forecast/Berlin?days=9", "Bearer " + AUTH_TOKEN).statusCode()).isEqualTo(400);
     }
 
+    @Test
+    void foreignOrigin_gets403_andLocalhostOriginIsAnsweredAsBefore() throws Exception {
+        HttpResponse<String> foreign = getWithOrigin("/weather/current/London", "http://evil.example");
+        assertThat(foreign.statusCode()).isEqualTo(403);
+        assertThat(foreign.body()).doesNotContain("evil.example");
+        assertThat(UPSTREAM_REQUESTS).isEmpty();
+
+        HttpResponse<String> local = getWithOrigin("/weather/current/London", "http://localhost:3000");
+        assertThat(local.statusCode()).isEqualTo(200);
+        assertThat(local.body()).contains("Current weather in London, GB");
+    }
+
     // ── Helpers ────────────────────────────────────────────────────────────────
 
     private McpSyncClient connect(String token) {
@@ -271,6 +283,14 @@ class McpEndpointIntegrationTest {
             request.header("Authorization", authorization);
         }
         return http().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> getWithOrigin(String path, String origin) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(uri(path)).timeout(Duration.ofSeconds(10)).GET()
+                .header("Authorization", "Bearer " + AUTH_TOKEN)
+                .header("Origin", origin)
+                .build();
+        return http().send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private static HttpServer startFakeOpenWeatherMap() {
