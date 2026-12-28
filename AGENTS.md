@@ -40,7 +40,7 @@ A Spring Boot MCP server that gives AI agents two weather tools backed by OpenWe
 ## Done means
 
 - `make check` passes and its output is shown.
-- README claims still match what the code does. Here that includes the tool table, the example output, and the Controls and Limits lists.
+- README claims still match what the code does. Here that includes the tool table, the example output, the controls table under "Security" and the "Limits" list.
 
 ## Pointers
 
