@@ -21,16 +21,18 @@
   <a href="AGENTS.md">For agents</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/overview-dark.svg">
-    <img src="docs/readme/overview-light.svg" width="560" alt="Diagram that shows how it works. An agent, Claude Code or another MCP client, calls the server over HTTP+SSE. Inside the server a request passes a rate limit per remote address, then a bearer token check that is off by default, then reaches one of two tools, getCurrentWeather or getForecast. Each tool call writes one audit log line. The server calls the OpenWeatherMap REST API over HTTPS.">
-  </picture>
-</p>
-
 **Status:** working demo. It runs on your machine. It speaks the HTTP+SSE transport only, which the MCP specification has deprecated. See [Limits](#limits).
 
 **Stack:** Java 21, Spring Boot 3.4, Spring AI 1.0, Docker. The data comes from [OpenWeatherMap](https://openweathermap.org/api).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/flow-dark.svg">
+    <img src="docs/flow-light.svg" width="556" alt="Animated diagram. On the left the agent, an MCP client, sends a tool call. In the middle Weather Bridge MCP passes the call through a rate limit and a bearer token check, then into one of two tools: input checks, the upstream call and the answer. A request over the limit of 60 a minute goes back to the agent with a 429. The bearer token step is drawn dashed because it is off by default: when a token is set, a request without it goes back with a 401. Invalid input goes back as an error before anything is sent upstream. At the upstream call a request goes to the OpenWeatherMap REST API and the call waits, with a 2 second connect timeout and a 5 second read timeout. A city that is not found or an upstream error goes back to the agent as an error. Otherwise the answer goes back as a plain-text summary. Each call that reaches a tool writes one line to the audit log. A 429 or a 401 leaves no audit line.">
+  </picture>
+</p>
+
+The dots are illustrations, not a replay of real calls. [How it works](#how-it-works) and [Security](#security) say the same in text.
 
 Ask an agent "What's the weather in Tokyo?" and it calls `getCurrentWeather("Tokyo")`:
 
