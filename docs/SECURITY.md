@@ -40,7 +40,7 @@ One page. It tells an agent and a reviewer what matters in this repo. The Securi
 
 - No authentication by default, one shared token with no users or expiry, no TLS, no `Origin` check, an in-memory rate limiter, and the deprecated HTTP+SSE transport. The Limits list in `README.md` explains each one.
 - Text from OpenWeatherMap (city name, country, description) is copied into the tool result as it is. A hostile response could carry instructions aimed at the agent.
-- On the REST test endpoints, `GlobalExceptionHandler` logs the error message without the clean-up an audit line gets. A city with a Unicode line separator in it passes validation. If OpenWeatherMap does not know the city, the separator reaches that WARN line unchanged.
+- With the `dev` profile, DEBUG lines from `WeatherService` and from Spring log the city without the clean-up an audit line gets. A Unicode line separator in it reaches those lines unchanged.
 - The key travels in the request URL, because that is how this OpenWeatherMap API takes it. It can show up in logs on the far side of this server.
 - An audit line does not say who called. Requests answered with 401 or 429 leave no line.
 - No Dependabot update config, dependency lock or checksum check in this repo, and no CI step that fails on a known vulnerability. Maven takes versions from the Spring Boot parent and the Spring AI BOM. The Docker base images are tags, not digests.

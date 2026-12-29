@@ -13,6 +13,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Upstream 5xx responses, I/O errors and unreadable responses escaped as raw Spring exceptions. They are now mapped to the upstream error (502 on the REST endpoints).
 - The `dev` profile logged the full upstream request URL, including the API key, at DEBUG. The HTTP client loggers now stay at INFO and the log pattern masks any `appid` value.
 - Version 1.0.0 was dated 2025-05-03 in this file. The code first landed on 2026-04-09.
+- On the REST test endpoints, the error message in a WARN log line now gets the same clean-up as an audit line, so a crafted city cannot forge a log line.
 
 ### Added
 - Optional bearer-token authentication for the MCP endpoints and the REST test endpoints (`MCP_AUTH_TOKEN`). The health check stays open. Without a token the server logs a warning at start-up.
