@@ -29,7 +29,7 @@ One page. It tells an agent and a reviewer what matters in this repo. The Securi
 
 ## Where the trust boundaries are
 
-- Inbound HTTP is untrusted: the MCP endpoints `/sse` and `/mcp/message`, and the REST test endpoints under `/weather`. `RateLimitFilter` runs first and counts by connection address. It ignores forwarding headers. `BearerTokenAuthFilter` runs next when a token is set.
+- Inbound HTTP is untrusted: the MCP endpoints `/sse` and `/mcp/message`, and the REST test endpoints under `/weather`. `OriginCheckFilter` runs first and answers 403 for a foreign `Origin`. `RateLimitFilter` runs next and counts by connection address. It ignores forwarding headers. `BearerTokenAuthFilter` runs next when a token is set.
 - Tool arguments are untrusted. `WeatherService` checks `city` and `days` before any upstream call. The city and the key go into the URL as template variables, so they are percent-encoded.
 - Outbound calls go to one configured base URL, over HTTPS by default, with a 2 second connect timeout and a 5 second read timeout. The response is parsed into the `model` classes. Its text is not checked beyond that.
 - Environment variables and `application.properties` are trusted. Whoever sets them owns the server.
@@ -38,7 +38,7 @@ One page. It tells an agent and a reviewer what matters in this repo. The Securi
 
 ## Known gaps
 
-- No authentication by default, one shared token with no users or expiry, no TLS, no `Origin` check, an in-memory rate limiter, and the deprecated HTTP+SSE transport. The Limits list in `README.md` explains each one.
+- No authentication by default, one shared token with no users or expiry, no TLS, an `Origin` check that lets requests without the header through and does not replace the token, an in-memory rate limiter, and the deprecated HTTP+SSE transport. The Limits list in `README.md` explains each one.
 - Text from OpenWeatherMap (city name, country, description) is copied into the tool result as it is. A hostile response could carry instructions aimed at the agent.
 - With the `dev` profile, DEBUG lines from `WeatherService` and from Spring log the city without the clean-up an audit line gets. A Unicode line separator in it reaches those lines unchanged.
 - The key travels in the request URL, because that is how this OpenWeatherMap API takes it. It can show up in logs on the far side of this server.

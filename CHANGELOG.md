@@ -16,6 +16,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - On the REST test endpoints, the error message in a WARN log line now gets the same clean-up as an audit line, so a crafted city cannot forge a log line.
 
 ### Added
+- `Origin` header check, to stop DNS rebinding from a web page. A request without the header passes. Otherwise the origin must be on `localhost`, `127.0.0.1` or `[::1]`, or listed in `MCP_ALLOWED_ORIGINS`, or the answer is 403. The health check is open.
 - Optional bearer-token authentication for the MCP endpoints and the REST test endpoints (`MCP_AUTH_TOKEN`). The health check stays open. Without a token the server logs a warning at start-up.
 - In-memory rate limit per remote address, 60 requests a minute by default (`MCP_RATE_LIMIT_PER_MINUTE`), answering 429 with `Retry-After`.
 - Audit log line for each call that reaches a tool: tool, validated arguments, outcome, duration.
